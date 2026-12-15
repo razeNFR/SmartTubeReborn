@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gtv_settings_playback">Playback</string>
+    <string name="gtv_settings_player_ui">Player display</string>
+    <string name="gtv_settings_appearance">Appearance</string>
+    <string name="gtv_settings_content">Home and content</string>
+    <string name="gtv_settings_remote">Remote</string>
+    <string name="gtv_settings_addons">SponsorBlock and DeArrow</string>
+    <string name="gtv_settings_system">System</string>
+    <string name="gtv_settings_advanced">Advanced</string>
+    <string name="gtv_sub_video_quality">Video quality</string>
+    <string name="gtv_sub_playback">Playback and suggestions</string>
+    <string name="gtv_sub_audio">Audio</string>
+    <string name="gtv_sub_seeking">Seeking</string>
+    <string name="gtv_sub_buttons">Buttons</string>
+    <string name="gtv_sub_controls">Control bar</string>
+    <string name="gtv_sub_clock">Clock</string>
+    <string name="gtv_sub_chat">Chat and comments</string>
+    <string name="gtv_sub_theme">Theme and screen</string>
+    <string name="gtv_sub_cards">Cards</string>
+    <string name="gtv_sub_menus">Menus</string>
+    <string name="gtv_sub_sections">Sections</string>
+    <string name="gtv_sub_hide_shorts">Hide Shorts</string>
+    <string name="gtv_sub_hide_other">Hide other content</string>
+    <string name="gtv_sub_channels">Channels and playlists</string>
+    <string name="gtv_sub_quick_nav">Quick navigation</string>
+    <string name="gtv_sub_keys">Advanced keys</string>
+    <string name="gtv_sub_exit">Exit and back</string>
+    <string name="gtv_sub_security">Security and kids</string>
+    <string name="gtv_sub_screen">Screen</string>
+    <string name="gtv_sub_codecs">Formats and codecs</string>
+    <string name="gtv_sub_device_fixes">Device fixes</string>
+    <string name="gtv_sub_live">Live streams</string>
+    <string name="gtv_sub_other">Other options</string>
+    <string name="gtv_desc_accounts">YouTube profiles, sign-in and account switching</string>
+    <string name="gtv_desc_playback">Video quality, buffer, frame rate, audio and subtitles</string>
+    <string name="gtv_desc_player_ui">Buttons, control bar, clock, chat and comments</string>
+    <string name="gtv_desc_appearance">Theme, UI scale, card style and menus</string>
+    <string name="gtv_desc_content">Menu sections, hide Shorts, channels and history</string>
+    <string name="gtv_desc_remote">Quick navigation, custom keys and remote control</string>
+    <string name="gtv_desc_search">Voice search, keyboard, history and suggestions</string>
+    <string name="gtv_desc_addons">Skip sponsored segments and alternative titles</string>
+    <string name="gtv_desc_system">Language, security, network, backup and about</string>
+    <string name="gtv_desc_advanced">Formats, codecs, live streams and device fixes</string>
+</resources>

@@ -106,40 +106,43 @@ public class ExoPlayerInitializer {
         //DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS // 2_500
         //DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS // 5_000
 
-        // Default values
-        int minBufferMs = 30_000;
-        int maxBufferMs = 30_000;
-        int bufferForPlaybackMs = 2_500;
-        int bufferForPlaybackAfterRebufferMs = 5_000;
+        // Proper hysteresis (minBufferMs < maxBufferMs) prevents micro-fetch oscillation;
+        // bounded backBufferMs avoids hoarding 50s of decoded 4K frames in RAM.
+        int minBufferMs = 15_000;
+        int maxBufferMs = 45_000;
+        int backBufferMs = 15_000;
+        // Snappy initial start & quick recovery after a stall
+        int bufferForPlaybackMs = 800;
+        int bufferForPlaybackAfterRebufferMs = 1_800;
 
         switch (mPlayerData.getVideoBufferType()) {
             case PlayerData.BUFFER_HIGHEST:
-                minBufferMs = 50_000;
-                maxBufferMs = 100_000;
-                // Infinite buffer works awfully on live streams. Constant stuttering.
-                //maxBufferMs = 36_000_000; // technical infinity, recommended here a very high number, the max will be based on setTargetBufferBytes() value
+                minBufferMs = 45_000;
+                maxBufferMs = 120_000;
+                backBufferMs = 25_000;
+                // Respect targetBufferBytes cap on high-bitrate 4K streams to prevent OOM
                 baseBuilder
-                        .setTargetBufferBytes(mMaxBufferBytes);
-                baseBuilder.setBackBuffer(minBufferMs, true);
+                        .setTargetBufferBytes(mMaxBufferBytes)
+                        .setPrioritizeTimeOverSizeThresholds(false);
                 break;
             case PlayerData.BUFFER_HIGH:
-                minBufferMs = 50_000;
-                maxBufferMs = 50_000;
-                baseBuilder.setBackBuffer(minBufferMs, true);
+                minBufferMs = 30_000;
+                maxBufferMs = 75_000;
+                backBufferMs = 20_000;
                 break;
             case PlayerData.BUFFER_MEDIUM:
-                //minBufferMs = 30_000;
-                //maxBufferMs = 30_000;
+                // 15s / 45s default hysteresis above
                 break;
             case PlayerData.BUFFER_LOW:
                 minBufferMs = 5_000; // LIVE fix
-                maxBufferMs = 5_000; // LIVE fix
-                //bufferForPlaybackMs = 1_000;
-                //bufferForPlaybackAfterRebufferMs = 1_000;
+                maxBufferMs = 15_000;
+                backBufferMs = 5_000;
+                bufferForPlaybackAfterRebufferMs = 1_500;
                 break;
         }
 
         baseBuilder
+                .setBackBuffer(backBufferMs, true)
                 .setBufferDurationsMs(minBufferMs, maxBufferMs, bufferForPlaybackMs, bufferForPlaybackAfterRebufferMs);
 
         // Decrease buffer size?

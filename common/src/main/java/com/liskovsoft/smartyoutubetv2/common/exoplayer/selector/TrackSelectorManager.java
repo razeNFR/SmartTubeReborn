@@ -50,6 +50,7 @@ public class TrackSelectorManager implements TrackSelectorCallback {
     private final Renderer[] mRenderers = new Renderer[3];
     private final MediaTrack[] mSelectedTracks = new MediaTrack[3];
     private boolean mIsMergedSource;
+    private boolean mAudioOnlyOverride;
 
     public TrackSelectorManager(Context context) {
         mContext = context.getApplicationContext();
@@ -366,6 +367,9 @@ public class TrackSelectorManager implements TrackSelectorCallback {
 
     @Override
     public Pair<Definition, MediaTrack> onSelectVideoTrack(TrackGroupArray groups, Parameters params) {
+        if (mAudioOnlyOverride) {
+            return null; // Audio-Only stage: skip video decoding & video segment downloads
+        }
         return createRendererSelection(RENDERER_INDEX_VIDEO, groups, params);
     }
 
@@ -404,6 +408,11 @@ public class TrackSelectorManager implements TrackSelectorCallback {
         initRenderer(rendererIndex);
 
         mSelectedTracks[rendererIndex] = track;
+
+        // While Audio-Only stage is active, remember the user's preferred video track without re-enabling video playback
+        if (mAudioOnlyOverride && rendererIndex == RENDERER_INDEX_VIDEO) {
+            return;
+        }
 
         if (mRenderers[rendererIndex] == null || mRenderers[rendererIndex].mediaTracks == null || mRenderers[rendererIndex].sortedTracks == null) {
             Log.e(TAG, "Renderer isn't initialized. Waiting for later selection...");
@@ -445,6 +454,40 @@ public class TrackSelectorManager implements TrackSelectorCallback {
         if (selector instanceof RestoreTrackSelector) {
             ((RestoreTrackSelector) selector).setOnTrackSelectCallback(this);
         }
+
+        if (mTrackSelector != null && mAudioOnlyOverride) {
+            mTrackSelector.setParameters(mTrackSelector.buildUponParameters()
+                    .setRendererDisabled(RENDERER_INDEX_VIDEO, true));
+        }
+    }
+
+    /**
+     * Temporarily disables/re-enables the video renderer (e.g. for YouTube Music Audio Stage)
+     * without mutating the user's saved video format preference.
+     */
+    public void setAudioOnlyOverride(boolean audioOnly) {
+        boolean changed = mAudioOnlyOverride != audioOnly;
+        mAudioOnlyOverride = audioOnly;
+
+        if (mTrackSelector != null) {
+            boolean currentlyDisabled = mTrackSelector.getParameters().getRendererDisabled(RENDERER_INDEX_VIDEO);
+            if (currentlyDisabled != audioOnly) {
+                DefaultTrackSelector.ParametersBuilder builder = mTrackSelector.buildUponParameters()
+                        .setRendererDisabled(RENDERER_INDEX_VIDEO, audioOnly);
+                if (!audioOnly) {
+                    builder.clearSelectionOverrides(RENDERER_INDEX_VIDEO);
+                }
+                mTrackSelector.setParameters(builder);
+            }
+        }
+
+        if (changed && !audioOnly && mRenderers[RENDERER_INDEX_VIDEO] != null) {
+            mRenderers[RENDERER_INDEX_VIDEO].isDisabled = false;
+        }
+    }
+
+    public boolean isAudioOnlyOverride() {
+        return mAudioOnlyOverride;
     }
 
     public void release() {
@@ -564,6 +607,11 @@ public class TrackSelectorManager implements TrackSelectorCallback {
         Renderer renderer = mRenderers[rendererIndex];
 
         if (renderer == null) {
+            return;
+        }
+
+        if (mAudioOnlyOverride && rendererIndex == RENDERER_INDEX_VIDEO) {
+            mTrackSelector.setParameters(mTrackSelector.buildUponParameters().setRendererDisabled(RENDERER_INDEX_VIDEO, true));
             return;
         }
 

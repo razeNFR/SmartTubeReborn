@@ -32,14 +32,19 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorUti
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.track.MediaTrack;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.track.VideoTrack;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.ExoUtils;
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import com.liskovsoft.smartyoutubetv2.common.utils.PerfLog;
 
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.util.List;
 
 public class ExoPlayerController implements Player.EventListener {
+    private boolean mIsAppSeek;
+    private long mPerfSeekStartMs;
+    private long mPerfRebufferStartMs;
     private static final String TAG = ExoPlayerController.class.getSimpleName();
     private final Context mContext;
     private final ExoMediaSourceFactory mMediaSourceFactory;
@@ -47,6 +52,7 @@ public class ExoPlayerController implements Player.EventListener {
     private final TrackInfoFormatter2 mTrackFormatter;
     private final TrackErrorFixer mTrackErrorFixer;
     private boolean mOnSourceChanged;
+    private boolean mInitialPositionSet;
     private WeakReference<Video> mVideo;
     private final PlayerEventListener mEventListener;
     private SimpleExoPlayer mPlayer;
@@ -125,11 +131,20 @@ public class ExoPlayerController implements Player.EventListener {
         resetPlayerState(); // fixes occasional video artifacts and problems with quality switching
         setQualityInfo("");
 
+        boolean audioOnly = MusicHelper.isAudioStage(getVideo());
+        mTrackSelectorManager.setAudioOnlyOverride(audioOnly);
+        mTrackFormatter.setAudioOnly(audioOnly);
+        if (audioOnly) {
+            Video v = getVideo();
+            android.util.Log.i("STPerf", "[audio-only] video renderer disabled for Audio Stage: " + (v != null ? v.videoId : "null"));
+        }
+
         mTrackSelectorManager.setMergedSource(mediaSource instanceof MergingMediaSource);
         mTrackSelectorManager.invalidate();
         mOnSourceChanged = true;
+        mInitialPositionSet = false;
         mEventListener.onSourceChanged(getVideo());
-        mPlayer.prepare(mediaSource);
+        mPlayer.prepare(mediaSource, !mInitialPositionSet, true);
     }
 
     public long getPositionMs() {
@@ -145,8 +160,14 @@ public class ExoPlayerController implements Player.EventListener {
      * (e.g. 302200 when duration is 302000).
      */
     public void setPositionMs(long positionMs) {
+        long durationMs = getDurationMs();
+        if (durationMs < 0 && getVideo() != null) {
+            durationMs = getVideo().getDurationMs();
+        }
         // Url list videos at load stage has undefined (-1) length. So, we need to remove length check.
-        if (mPlayer != null && positionMs >= 0 && positionMs <= getDurationMs()) {
+        if (mPlayer != null && positionMs >= 0 && (durationMs <= 0 || positionMs <= durationMs)) {
+            mIsAppSeek = true;
+            mInitialPositionSet = true;
             mPlayer.seekTo(positionMs);
         }
     }
@@ -230,6 +251,18 @@ public class ExoPlayerController implements Player.EventListener {
     
     public void setVideo(Video video) {
         mVideo = new WeakReference<>(video);
+        if (video != null) {
+            com.liskovsoft.smartyoutubetv2.common.misc.MusicAudioSettings.setActiveTrack(
+                    mContext, MusicHelper.isMusic(video), video.loudnessDb);
+        }
+        if (video != null && containsMedia()) {
+            boolean audioOnly = MusicHelper.isAudioStage(video);
+            if (mTrackSelectorManager.isAudioOnlyOverride() != audioOnly) {
+                mTrackSelectorManager.setAudioOnlyOverride(audioOnly);
+                mTrackFormatter.setAudioOnly(audioOnly);
+                android.util.Log.i("STPerf", "[audio-only] late stage update audioOnly=" + audioOnly + " for " + video.videoId);
+            }
+        }
     }
     
     public Video getVideo() {
@@ -344,6 +377,25 @@ public class ExoPlayerController implements Player.EventListener {
         boolean isPlaybackEnded = Player.STATE_ENDED == playbackState && playWhenReady;
         boolean isBuffering = Player.STATE_BUFFERING == playbackState && playWhenReady;
 
+        if (isPlayPressed) {
+            PerfLog.firstFrame();
+        }
+
+        if (BuildConfig.DEBUG) {
+            long nowMs = android.os.SystemClock.elapsedRealtime();
+            if (playbackState == Player.STATE_BUFFERING && mPerfSeekStartMs == 0 && mPerfRebufferStartMs == 0) {
+                mPerfRebufferStartMs = nowMs;
+            } else if (playbackState == Player.STATE_READY) {
+                if (mPerfSeekStartMs > 0) {
+                    android.util.Log.i("STPerf", "[seek] ready after " + (nowMs - mPerfSeekStartMs) + " ms at " + (mPlayer != null ? mPlayer.getCurrentPosition() : -1) + " ms");
+                } else if (mPerfRebufferStartMs > 0) {
+                    android.util.Log.i("STPerf", "[rebuffer] " + (nowMs - mPerfRebufferStartMs) + " ms at " + (mPlayer != null ? mPlayer.getCurrentPosition() : -1) + " ms");
+                }
+                mPerfSeekStartMs = 0;
+                mPerfRebufferStartMs = 0;
+            }
+        }
+
         // Fix chapters (seek and play) after playback ends
         if (isPlaybackEnded && mIsEnded) {
             return;
@@ -368,6 +420,14 @@ public class ExoPlayerController implements Player.EventListener {
     @Override
     public void onPositionDiscontinuity(int reason) {
         Log.e(TAG, "onPositionDiscontinuity");
+
+        if (reason == Player.DISCONTINUITY_REASON_SEEK && mPlayer != null) {
+            if (BuildConfig.DEBUG) {
+                mPerfSeekStartMs = android.os.SystemClock.elapsedRealtime();
+                android.util.Log.i("STPerf", "[seek] to " + mPlayer.getCurrentPosition() + " ms" + (mIsAppSeek ? " (app)" : ""));
+            }
+            mIsAppSeek = false;
+        }
 
         // Fix video loop on 480p with legacy codes enabled
         if (reason == Player.DISCONTINUITY_REASON_PERIOD_TRANSITION) {

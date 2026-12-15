@@ -541,11 +541,16 @@ public class DefaultDashChunkSource implements DashChunkSource {
           trackSelectionData, startTimeUs, endTimeUs, firstSegmentNum, trackType, trackFormat);
     } else {
       int segmentCount = 1;
+      // Keep merged DASH range requests below YouTube's ~10 MB per-request throttle cliff
+      final long maxMergedRangeBytes = 9_500_000L;
       for (int i = 1; i < maxSegmentCount; i++) {
         RangedUri nextSegmentUri = representationHolder.getSegmentUrl(firstSegmentNum + i);
         RangedUri mergedSegmentUri = segmentUri.attemptMerge(nextSegmentUri, baseUrl);
         if (mergedSegmentUri == null) {
           // Unable to merge segment fetches because the URIs do not merge.
+          break;
+        }
+        if (mergedSegmentUri.length > maxMergedRangeBytes) {
           break;
         }
         segmentUri = mergedSegmentUri;

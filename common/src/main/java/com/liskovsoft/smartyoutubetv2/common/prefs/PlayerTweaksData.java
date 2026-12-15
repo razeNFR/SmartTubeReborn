@@ -2,6 +2,8 @@ package com.liskovsoft.smartyoutubetv2.common.prefs;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Build.VERSION;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
@@ -726,6 +728,17 @@ public class PlayerTweaksData implements ProfileChangeListener {
         mIsButtonLongClickEnabled = Helpers.parseBoolean(split, 24, true);
         mIsLongSpeedListEnabled = Helpers.parseBoolean(split, 25, true);
         mPlayerDataSource = Helpers.parseInt(split, 26, Utils.getFasterDataSource());
+        // One-time migration for NVIDIA Shield TV: earlier builds forced OkHttp (HTTP/1.1) by default
+        if (mPlayerDataSource == PLAYER_DATA_SOURCE_OKHTTP
+                && Helpers.equalsAny(Build.MODEL, "SHIELD Android TV")
+                && !Utils.skipCronet()) {
+            SharedPreferences migPrefs = mPrefs.getContext().getSharedPreferences("st_perf_migrations", Context.MODE_PRIVATE);
+            if (!migPrefs.getBoolean("shield_cronet_v1", false)) {
+                mPlayerDataSource = PLAYER_DATA_SOURCE_CRONET;
+                migPrefs.edit().putBoolean("shield_cronet_v1", true).apply();
+                persistData();
+            }
+        }
         //mPlayerDataSource = Helpers.parseInt(split, 26, PLAYER_DATA_SOURCE_DEFAULT);
         mUnlockAllFormats = Helpers.parseBoolean(split, 27, false);
         mIsDashUrlStreamsForced = Helpers.parseBoolean(split, 28, false);

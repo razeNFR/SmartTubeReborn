@@ -40,7 +40,7 @@ public class SearchSettingsPresenter extends BasePresenter<Void> {
         });
     }
 
-    private void appendSpeechRecognizerCategory(AppDialogPresenter settingsPresenter) {
+    void appendSpeechRecognizerCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -55,7 +55,7 @@ public class SearchSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.speech_engine), options);
     }
 
-    private void appendMiscCategory(AppDialogPresenter settingsPresenter) {
+    void appendMiscCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         //options.add(UiOptionItem.from(getContext().getString(R.string.disable_popular_searches),

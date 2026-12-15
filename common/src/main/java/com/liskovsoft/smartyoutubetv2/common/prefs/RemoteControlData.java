@@ -96,7 +96,7 @@ public class RemoteControlData extends DataChangeBase {
 
         // null
         // null
-        mIsDeviceLinkEnabled = Helpers.parseBoolean(split, 2, false);
+        mIsDeviceLinkEnabled = Helpers.parseBoolean(split, 2, true);
         mIsFinishOnDisconnectEnabled = Helpers.parseBoolean(split, 3, false);
         mIsConnectMessagesEnabled = Helpers.parseBoolean(split, 4, false);
         mIsRemoteHistoryDisabled = Helpers.parseBoolean(split, 5, false);

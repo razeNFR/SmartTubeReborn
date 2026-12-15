@@ -146,6 +146,55 @@ public class ChannelHeaderPresenter extends RowPresenter {
                 previousListener.onFocusChange(v, focused);
             }
         });
+
+        if (com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.isEnabled(context)) {
+            applyModernChannelHeader(context, searchBar, searchOrbView, speechOrbView, searchSettingsOrbView, searchTextEditor);
+        }
+    }
+
+    private void applyModernChannelHeader(
+            Context context,
+            SearchBar searchBar,
+            SearchOrbView searchOrbView,
+            SpeechOrbView speechOrbView,
+            SearchOrbView searchSettingsOrbView,
+            SearchEditText searchTextEditor) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int accent = com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.getAccentColor(context);
+        int accentDim = com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.getAccentDimColor(context);
+
+        View itemsContainer = searchBar.findViewById(R.id.lb_search_bar_items);
+        if (itemsContainer != null) {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(24 * density);
+            bg.setColor(0xEE151822);
+            bg.setStroke(Math.max(1, (int) (1.2f * density)), accentDim);
+            itemsContainer.setBackground(bg);
+
+            searchTextEditor.setTextColor(0xFFF3F4F6);
+            searchTextEditor.setHintTextColor(0xFF9CA3AF);
+            OnFocusChangeListener origFocus = searchTextEditor.getOnFocusChangeListener();
+            searchTextEditor.setOnFocusChangeListener((v, focused) -> {
+                bg.setStroke(Math.max(1, (int) ((focused ? 2.0f : 1.2f) * density)), focused ? accent : accentDim);
+                bg.setColor(focused ? 0xFF1A1E2B : 0xEE151822);
+                if (origFocus != null) {
+                    origFocus.onFocusChange(v, focused);
+                }
+            });
+        }
+
+        SearchOrbView.Colors orbColors = new SearchOrbView.Colors(0xFF181C26, accent, 0xFFF3F4F6);
+        SearchOrbView.Colors listeningColors = new SearchOrbView.Colors(accent, accent, 0xFF0F1117);
+        if (searchOrbView != null) {
+            searchOrbView.setOrbColors(orbColors);
+        }
+        if (searchSettingsOrbView != null) {
+            searchSettingsOrbView.setOrbColors(orbColors);
+        }
+        if (speechOrbView != null) {
+            speechOrbView.setNotListeningOrbColors(orbColors);
+            speechOrbView.setListeningOrbColors(listeningColors);
+        }
     }
 
     @Override

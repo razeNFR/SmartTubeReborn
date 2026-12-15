@@ -5,8 +5,13 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.util.TypedValue;
 import android.util.AttributeSet;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -22,6 +27,7 @@ import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.sharedutils.locale.LocaleUtility;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AccountSelectionPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.AccountSettingsPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.LanguageSettingsPresenter;
@@ -37,6 +43,8 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.tooltips.TooltipCompatHandler;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.search.LongClickSearchOrbView;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.time.DateTimeView;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.gtv.GtvSearchBar;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 import java.util.Locale;
@@ -69,6 +77,10 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
     private boolean mIsAccountViewEnabled;
     private boolean mIsLanguageViewEnabled;
     private boolean mIsGlobalClockEnabled;
+    private GtvSearchBar mGtvSearchBar;
+    private ViewGroup mButtons;
+    private ViewGroup.LayoutParams mButtonsStartParams;
+    private View mDivider;
 
     public NavigateTitleView(Context context) {
         super(context);
@@ -124,6 +136,9 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
     @Override
     protected boolean onRequestFocusInDescendants(int direction, Rect previouslyFocusedRect) {
         // Gives focus to the SearchOrb first....if not...default to normal descendant focus search
+        if (mGtvSearchBar != null && mGtvSearchBar.getVisibility() == View.VISIBLE && mGtvSearchBar.requestFocus()) {
+            return true;
+        }
         return getSearchAffordanceView().requestFocus() || super.onRequestFocusInDescendants(direction, previouslyFocusedRect);
     }
 
@@ -152,6 +167,11 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
             mSearchOrbView.setVisibility(View.GONE);
         }
 
+        if (mGtvSearchBar != null) {
+            mSearchOrbView.setVisibility(View.GONE);
+            mGtvSearchBar.setVisibility(mIsSearchOrbEnabled ? View.GONE : mSearchVisibility);
+        }
+
         if (mIsAccountViewEnabled) {
             mAccountView.setVisibility(mSearchVisibility);
         }
@@ -172,6 +192,8 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         if (mIsGlobalClockEnabled) {
             mGlobalDate.setVisibility(mBrandingVisibility);
         }
+
+        hideInvisibleButtons();
     }
 
     private void init() {
@@ -221,6 +243,188 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         mGlobalDate.showDate(true);
 
         updateButtonsVisibility();
+        applyModernStyle();
+    }
+
+    /**
+     * Google TV: smaller discreet buttons, accent color on focus
+     */
+    private void applyModernStyle() {
+        if (!ModernCardStyle.isEnabled(getContext())) {
+            return;
+        }
+
+        int color = ContextCompat.getColor(getContext(), R.color.gtv_surface_variant);
+        int focusColor = ModernCardStyle.getAccentColor(getContext());
+        int iconColor = ContextCompat.getColor(getContext(), R.color.gtv_text_primary);
+        // Smaller buttons. NOTE: not with setScale (the focus animation resets the scale of the orb view)
+        int orbSize = getResources().getDimensionPixelSize(R.dimen.gtv_title_orb_size);
+        int iconSize = getResources().getDimensionPixelSize(R.dimen.gtv_title_orb_icon_size);
+
+        for (SearchOrbView orb : new SearchOrbView[] {mSearchOrbView, mAccountView, mLanguageView, mExitPip}) {
+            if (orb == null) {
+                continue;
+            }
+            orb.setOrbColors(new Colors(color, focusColor, iconColor));
+            View inner = orb.findViewById(R.id.search_orb);
+            if (inner != null) {
+                ViewGroup.LayoutParams innerParams = inner.getLayoutParams();
+                innerParams.width = orbSize;
+                innerParams.height = orbSize;
+                inner.setLayoutParams(innerParams);
+            }
+            View icon = orb.findViewById(R.id.icon);
+            if (icon instanceof android.widget.ImageView && orb != mAccountView) {
+                ViewGroup.LayoutParams iconParams = icon.getLayoutParams();
+                iconParams.width = iconSize;
+                iconParams.height = iconSize;
+                icon.setLayoutParams(iconParams);
+                ((android.widget.ImageView) icon).setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            }
+        }
+
+        // Mini player: icon only (the scrolling title broke the header layout)
+        if (mExitPip != null && mPipTitle != null && mPipTitle.getParent() instanceof ViewGroup) {
+            mExitPip.setOrbIcon(ContextCompat.getDrawable(getContext(), R.drawable.ic_gtv_pip));
+            ((ViewGroup) mPipTitle.getParent()).removeView(mPipTitle);
+            mPipTitle = new TextView(getContext()); // detached, keeps the visibility/text updates harmless
+        }
+
+        // The avatar fills the account button
+        mIconWidth = orbSize;
+        mIconHeight = orbSize;
+
+        if (mGlobalDate != null) {
+            mGlobalDate.setTextColor(ContextCompat.getColor(getContext(), R.color.gtv_text_secondary));
+            mGlobalDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            mGlobalDate.setShadowLayer(0, 0, 0, 0);
+        }
+        if (mGlobalClock != null) {
+            mGlobalClock.setTextColor(ContextCompat.getColor(getContext(), R.color.gtv_text_primary));
+            mGlobalClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            mGlobalClock.setShadowLayer(0, 0, 0, 0);
+        }
+
+        // Search button in the accent color (white when focused)
+        mSearchOrbView.setOrbColors(new Colors(focusColor, iconColor, ContextCompat.getColor(getContext(), R.color.gtv_on_accent)));
+
+        ViewGroup buttons = (ViewGroup) mSearchOrbView.getParent();
+        mButtons = buttons;
+        mButtonsStartParams = buttons.getLayoutParams();
+        setButtonsAtEnd(true);
+    }
+
+    /**
+     * Google TV: the buttons sit next to the clock (the left side is used by the big presentation),
+     * and go back to the top of the sections menu when it's open.
+     */
+    /**
+     * The buttons are scaled down: remove the empty space around them (the layout keeps the original size)
+     */
+    private void hideInvisibleButtons() {
+        if (mButtons == null) {
+            return;
+        }
+        for (int i = 0; i < mButtons.getChildCount(); i++) {
+            View child = mButtons.getChildAt(i);
+            if (child.getVisibility() == View.INVISIBLE) {
+                child.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void tightenButtons() {
+        int gap = (int) (2 * getResources().getDisplayMetrics().density);
+
+        for (int i = 0; i < mButtons.getChildCount(); i++) {
+            View child = mButtons.getChildAt(i);
+            if (!(child instanceof SearchOrbView)) {
+                continue;
+            }
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) child.getLayoutParams();
+            params.setMarginStart(gap);
+            params.setMarginEnd(gap);
+            params.gravity = Gravity.CENTER_VERTICAL;
+            child.setLayoutParams(params);
+        }
+    }
+
+    public void setButtonsAtEnd(boolean atEnd) {
+        if (mButtons == null || mGlobalClock == null) {
+            return;
+        }
+
+        View clockColumn = (View) mGlobalClock.getParent();
+        if (clockColumn == null || !(clockColumn.getParent() instanceof LinearLayout)) {
+            return;
+        }
+
+        LinearLayout endGroup = (LinearLayout) clockColumn.getParent();
+        ViewGroup target = atEnd ? endGroup : this;
+
+        if (mButtons.getParent() == target) {
+            return;
+        }
+
+        boolean hadFocus = mButtons.hasFocus();
+
+        if (mButtons.getParent() != null) {
+            ((ViewGroup) mButtons.getParent()).removeView(mButtons);
+        }
+
+        float density = getResources().getDisplayMetrics().density;
+
+        if (atEnd) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.gravity = Gravity.CENTER_VERTICAL;
+            endGroup.addView(mButtons, 0, params);
+
+            // Thin separator between the buttons and the clock
+            if (mDivider == null) {
+                mDivider = new View(getContext());
+                mDivider.setBackgroundColor(Color.argb(0x40, 0xFF, 0xFF, 0xFF));
+            }
+            if (mDivider.getParent() != null) {
+                ((ViewGroup) mDivider.getParent()).removeView(mDivider);
+            }
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams((int) density, (int) (24 * density));
+            dividerParams.gravity = Gravity.CENTER_VERTICAL;
+            dividerParams.setMargins((int) (6 * density), 0, (int) (12 * density), 0);
+            endGroup.addView(mDivider, 1, dividerParams);
+
+            // One compact glass pill: search, account, clock
+            GradientDrawable pill = new GradientDrawable();
+            pill.setCornerRadius(28 * density);
+            pill.setColor(Color.argb(0x99, 0x1B, 0x1E, 0x26));
+            pill.setStroke((int) density, Color.argb(0x26, 0xFF, 0xFF, 0xFF));
+            endGroup.setBackground(pill);
+            endGroup.setPadding((int) (6 * density), (int) (4 * density), (int) (16 * density), (int) (4 * density));
+        } else {
+            if (mDivider != null && mDivider.getParent() != null) {
+                ((ViewGroup) mDivider.getParent()).removeView(mDivider);
+            }
+            endGroup.setBackground(null);
+            endGroup.setPadding(0, 0, 0, 0);
+            addView(mButtons, mButtonsStartParams);
+        }
+
+        tightenButtons();
+
+        // The focused button grows: don't clip it
+        mButtons.setClipChildren(false);
+        mButtons.setClipToPadding(false);
+        for (ViewGroup parent = target; parent != null; parent = parent.getParent() instanceof ViewGroup ? (ViewGroup) parent.getParent() : null) {
+            parent.setClipChildren(false);
+            parent.setClipToPadding(false);
+            if (parent == this) {
+                break;
+            }
+        }
+
+        if (hadFocus) {
+            mSearchOrbView.requestFocus();
+        }
     }
 
     private void updateButtonsVisibility() {
@@ -270,6 +474,8 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
             int newVisibility = PlaybackPresenter.instance(getContext()).isRunningInBackground() ? mSearchVisibility : View.INVISIBLE;
             mExitPip.setVisibility(newVisibility);
             mPipTitle.setVisibility(newVisibility);
+
+            hideInvisibleButtons();
 
             if (newVisibility == View.VISIBLE) {
                 Video video = PlaybackPresenter.instance(getContext()).getVideo();

@@ -30,15 +30,8 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
-// The first letter of the flavor name must be in uppercase
-if (new File("${projectDir}/google-services.json").exists() && (getGradle().getStartParameter().getTaskRequests().toString().contains("Stbeta") ||
-        getGradle().getStartParameter().getTaskRequests().toString().contains("Ststable"))) {
-    // Google Services Gradle plugin (transforms google-services.json file)
-    apply plugin: 'com.google.gms.google-services'
-
-    // Apply the Crashlytics Gradle plugin
-    apply plugin: 'com.google.firebase.crashlytics'
-}
+// Upstream yuliskov Firebase/Crashlytics plugins intentionally disabled for SmartTube Reborn
+// (prevents build failure on custom applicationId org.smarttubereborn.stable and avoids third-party telemetry)
 
 android {
     // FIX: Default interface methods are only supported starting with Android N (--min-api 24)
@@ -57,8 +50,9 @@ android {
         applicationId "app.smarttube"
         minSdkVersion project.properties.minSdkVersion
         targetSdkVersion project.properties.targetSdkVersion
-        versionCode 2457
-        versionName "32.67"
+        versionCode 100
+        versionName "1.0"
+        vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "long", "TIMESTAMP", System.currentTimeMillis() + "L"
 
@@ -91,7 +85,7 @@ android {
     signingConfigs {
         release {
             if (keystorePropertiesFile.exists()) {
-                storeFile = file(keystoreProperties['storeFile'])
+                storeFile = rootProject.file(keystoreProperties['storeFile'])
                 storePassword = keystoreProperties['storePassword']
                 keyAlias = keystoreProperties['keyAlias']
                 keyPassword = keystoreProperties['keyPassword']
@@ -113,9 +107,20 @@ android {
         }
         // Use same key for release and debug for testing
         debug {
+            // Install side by side with the release builds
+            applicationIdSuffix ".dev"
+            versionNameSuffix "-dev"
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
+        }
+        // Release behavior (no debug network logging), installable side by side, for performance testing
+        profile {
+            initWith release
+            applicationIdSuffix ".dev"
+            versionNameSuffix "-profile"
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
         }
     }
 
@@ -123,7 +128,7 @@ android {
     // https://stackoverflow.com/questions/18332474/how-to-set-versionname-in-apk-filename-using-gradle
     applicationVariants.all { variant ->
         variant.outputs.all { output ->
-            def project = "SmartTube"
+            def project = "SmartTubeReborn"
             def flavor = variant.productFlavors[-1].name.substring(2) // remove st prefix
             def buildType = variant.buildType.name.take(1)
             def version = variant.versionName
@@ -150,6 +155,7 @@ android {
 
     lintOptions {
         abortOnError true
+        disable 'MissingTranslation'
         //checkReleaseBuilds false // fix for ClassNotFoundException: com.android.tools.lint.client.api.Vendor
     }
 
@@ -160,11 +166,11 @@ android {
     // NOTE: The main goal of prefixing a flavor is to group flavors' folders together
     productFlavors {
         stbeta {
-            applicationId "org.smarttube.beta"
+            applicationId "org.smarttubereborn.beta"
             targetSdkVersion project.properties.compileSdkVersion
         }
         ststable {
-            applicationId "org.smarttube.stable"
+            applicationId "org.smarttubereborn.stable"
             targetSdkVersion project.properties.compileSdkVersion
         }
         stfdroid {

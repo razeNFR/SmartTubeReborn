@@ -40,6 +40,12 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.ScreenDimmingAction
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.SeekIntervalAction;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.ShareAction;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.SoundOffAction;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.LyricsAction;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.MoreAction;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.MusicQueueAction;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.MusicVideoToggleAction;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.GroupGapAction;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.VideoInfoAction;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.PipAction;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.PlaybackQueueAction;
@@ -102,6 +108,7 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
 
         mSkipPreviousAction = new PlaybackControlsRow.SkipPreviousAction(context);
         mSkipNextAction = new PlaybackControlsRow.SkipNextAction(context);
+        mSkipNextAction.setLabel1(context.getString(R.string.player_next_label));
         mFastForwardAction = new PlaybackControlsRow.FastForwardAction(context);
         mRewindAction = new PlaybackControlsRow.RewindAction(context);
 
@@ -134,10 +141,184 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
         putAction(new RotateAction(context));
         putAction(new FlipAction(context));
         putAction(new SoundOffAction(context));
+        putAction(new LyricsAction(context));
+        putAction(new MusicQueueAction(context));
+        putAction(new MusicVideoToggleAction(context));
+
+        mIsModern = ModernCardStyle.isEnabled(context);
+        if (mIsModern) {
+            putAction(new MoreAction(context));
+        }
     }
+
+    // region Google TV: one row of buttons (social | playback | settings + More), the rest in the More panel
+
+    private boolean mIsModern;
+    private Runnable mOnMoreClicked;
+    private Runnable mOnLyricsClicked;
+    private Runnable mOnLyricsLongClicked;
+    private Runnable mOnQueueClicked;
+    private boolean mMusicMode;
+    private boolean mMusicCanToggle;
+    private boolean mMusicVideoMode;
+    private boolean mMusicToggleInitialized;
+
+    public void setOnQueueClickedListener(Runnable listener) {
+        mOnQueueClicked = listener;
+    }
+
+    /**
+     * Music: YouTube Music like buttons (prev / play / next, like, repeat, lyrics, up next, song/video)
+     */
+    /**
+     * @return true when the buttons were rebuilt (the focused button view is gone)
+     */
+    public boolean setMusicMode(boolean music, boolean canToggleVideo, boolean videoMode) {
+        if (!mIsModern) {
+            return false;
+        }
+
+        // Only mutate and invalidate the Song/Video toggle when its availability or mode actually changes
+        if (!mMusicToggleInitialized || canToggleVideo != mMusicCanToggle || videoMode != mMusicVideoMode) {
+            mMusicToggleInitialized = true;
+            mMusicCanToggle = canToggleVideo;
+            mMusicVideoMode = videoMode;
+
+            Action toggle = mActions.get(R.id.action_music_video_toggle);
+            if (toggle instanceof MultiAction) {
+                int targetIndex = videoMode ? MusicVideoToggleAction.INDEX_VIDEO : MusicVideoToggleAction.INDEX_SONG;
+                ((MultiAction) toggle).setIndex(targetIndex);
+                if (!canToggleVideo && toggle.getIcon() != null && toggle.getIcon().getConstantState() != null) {
+                    android.graphics.drawable.Drawable grey = toggle.getIcon().getConstantState().newDrawable().mutate();
+                    androidx.core.graphics.drawable.DrawableCompat.setTint(androidx.core.graphics.drawable.DrawableCompat.wrap(grey), 0x55FFFFFF);
+                    toggle.setIcon(grey);
+                }
+                if (music && mMusicMode) {
+                    invalidateUi(toggle);
+                }
+            }
+        }
+
+        if (music == mMusicMode) {
+            return false;
+        }
+
+        mMusicMode = music;
+
+        if (getControlsRow() != null && getControlsRow().getPrimaryActionsAdapter() instanceof ArrayObjectAdapter) {
+            ArrayObjectAdapter adapter = (ArrayObjectAdapter) getControlsRow().getPrimaryActionsAdapter();
+            adapter.clear();
+            onCreatePrimaryActions(adapter);
+            onPlayStateChanged(); // the new play/pause button shows the real state
+            return true;
+        }
+        return false;
+    }
+
+    public boolean isMusicMode() {
+        return mMusicMode;
+    }
+
+    private void onCreateMusicPrimaryActions(ArrayObjectAdapter adapter) {
+        super.onCreatePrimaryActions(adapter); // play/pause
+        adapter.add(mSkipPreviousAction);
+        adapter.add(mSkipNextAction);
+        adapter.add(new GroupGapAction(R.id.gtv_action_gap_1));
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_LIKE, R.id.action_thumbs_up);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_DISLIKE, R.id.action_thumbs_down);
+        adapter.add(new GroupGapAction(R.id.gtv_action_gap_2));
+        adapter.add(mActions.get(R.id.action_repeat));
+        adapter.add(mActions.get(R.id.action_lyrics));
+        adapter.add(mActions.get(R.id.action_music_queue));
+        adapter.add(mActions.get(R.id.action_music_video_toggle));
+        adapter.add(new GroupGapAction(R.id.gtv_action_gap_3));
+        adapter.add(mActions.get(R.id.gtv_action_more));
+    }
+    private String mChannelIconUrl;
+
+    public void setOnMoreClickedListener(Runnable listener) {
+        mOnMoreClicked = listener;
+    }
+
+    public void setOnLyricsClickedListener(Runnable listener) {
+        mOnLyricsClicked = listener;
+    }
+
+    public void setOnLyricsLongClickedListener(Runnable listener) {
+        mOnLyricsLongClicked = listener;
+    }
+
+    public String getChannelIconUrl() {
+        return mChannelIconUrl;
+    }
+
+    private void addIfEnabled(ArrayObjectAdapter adapter, int button, int actionId) {
+        if (mPlayerTweaksData.isPlayerButtonEnabled(button) && mActions.get(actionId) != null) {
+            adapter.add(mActions.get(actionId));
+        }
+    }
+
+    private void onCreateModernPrimaryActions(ArrayObjectAdapter adapter) {
+        if (mMusicMode) {
+            onCreateMusicPrimaryActions(adapter);
+            return;
+        }
+        // Groups: playback (big play/pause first) | display | social | More. The time is on the right.
+        if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_PLAY_PAUSE)) {
+            super.onCreatePrimaryActions(adapter);
+        }
+        if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_PREVIOUS)) {
+            adapter.add(mSkipPreviousAction);
+        }
+        if (mPlayerTweaksData.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_NEXT)) {
+            adapter.add(mSkipNextAction);
+        }
+        adapter.add(new GroupGapAction(R.id.gtv_action_gap_1));
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_SUBTITLES, R.id.lb_control_closed_captioning);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_VIDEO_SPEED, R.id.action_video_speed);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_HIGH_QUALITY, R.id.lb_control_high_quality);
+        adapter.add(new GroupGapAction(R.id.gtv_action_gap_2));
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_LIKE, R.id.action_thumbs_up);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_DISLIKE, R.id.action_thumbs_down);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_CHAT, R.id.action_chat);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_OPEN_CHANNEL, R.id.action_channel);
+        // Lyrics: music bar only (onCreateMusicPrimaryActions)
+        adapter.add(new GroupGapAction(R.id.gtv_action_gap_3));
+        adapter.add(mActions.get(R.id.gtv_action_more));
+    }
+
+    /**
+     * The less used buttons, shown in the More panel (not displayed as a row)
+     */
+    private void onCreateModernSecondaryActions(ArrayObjectAdapter adapter) {
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE, R.id.action_repeat);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_PIP, R.id.action_pip);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_SCREEN_DIMMING, R.id.action_screen_dimming);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_ADD_TO_PLAYLIST, R.id.action_playlist_add);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_SEARCH, R.id.action_search);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_SUBSCRIBE, R.id.action_subscribe);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_PLAYBACK_QUEUE, R.id.action_playback_queue);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_SHARE, R.id.action_share);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_SEEK_INTERVAL, R.id.action_seek_interval);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_VIDEO_ZOOM, R.id.action_video_zoom);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_VIDEO_ROTATE, R.id.action_rotate);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_VIDEO_FLIP, R.id.action_flip);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_SOUND_OFF, R.id.action_sound_off);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_AFR, R.id.action_afr);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_CONTENT_BLOCK, R.id.action_content_block);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_VIDEO_INFO, R.id.action_info);
+        addIfEnabled(adapter, PlayerTweaksData.PLAYER_BUTTON_VIDEO_STATS, R.id.action_video_stats);
+    }
+
+    // endregion
 
     @Override
     protected void onCreatePrimaryActions(ArrayObjectAdapter adapter) {
+        if (mIsModern) {
+            onCreateModernPrimaryActions(adapter);
+            return;
+        }
+
         // Order matters, super.onCreatePrimaryActions() will create the play / pause action.
         // Will display as follows:
         // play/pause, previous, rewind, fast forward, next
@@ -199,6 +380,11 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
     protected void onCreateSecondaryActions(ArrayObjectAdapter adapter) {
         // Does nothing
         super.onCreateSecondaryActions(adapter);
+
+        if (mIsModern) {
+            onCreateModernSecondaryActions(adapter);
+            return;
+        }
 
         // MAX: 7 items. But with custom modification it supports more.
         // Origin: {@link androidx.leanback.widget.ControlBarPresenter#MAX_CONTROLS}
@@ -314,6 +500,16 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
     }
 
     public void setChannelIcon(String iconUrl) {
+        if (android.text.TextUtils.equals(iconUrl, mChannelIconUrl)) {
+            return;
+        }
+        mChannelIconUrl = iconUrl;
+        onMetadataChanged(); // Updates channel avatar in place without rebuilding buttons
+
+        if (mMusicMode) {
+            return; // ChannelAction is not shown in the music controls bar
+        }
+
         ChannelAction channelAction = (ChannelAction) mActions.get(R.id.action_channel);
 
         if (channelAction == null) {
@@ -342,12 +538,29 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
     }
 
     public void setNextTitle(CharSequence title) {
-        mSkipNextAction.setLabel1(title != null ? title : getContext().getString(R.string.lb_playback_controls_skip_next));
-        invalidateUi(mSkipNextAction);
+        String nextLabel = getContext().getString(R.string.player_next_label);
+        CharSequence formatted = (title != null && title.length() > 0) ? (nextLabel + " · " + title) : nextLabel;
+        if (!android.text.TextUtils.equals(mSkipNextAction.getLabel1(), formatted)) {
+            mSkipNextAction.setLabel1(formatted);
+            invalidateUi(mSkipNextAction);
+        }
+    }
+
+    private long mLastNavKeyMs;
+
+    /**
+     * Last time the user moved between the buttons (arrow keys)
+     */
+    public long getLastNavKeyMs() {
+        return mLastNavKeyMs;
     }
 
     @Override
     public boolean onKey(View v, int keyCode, KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            mLastNavKeyMs = System.currentTimeMillis();
+        }
         if (!isSingleKeyDown(event.getAction())) {
             return false;
         }
@@ -393,6 +606,21 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
         } else if (action == mFastForwardAction) {
             fastForward();
             handled = true;
+        } else if (action.getId() == R.id.action_lyrics) {
+            if (mOnLyricsClicked != null) {
+                mOnLyricsClicked.run();
+            }
+            return true;
+        } else if (action.getId() == R.id.action_music_queue) {
+            if (mOnQueueClicked != null) {
+                mOnQueueClicked.run();
+            }
+            return true;
+        } else if (action.getId() == R.id.gtv_action_more) {
+            if (mOnMoreClicked != null) {
+                mOnMoreClicked.run();
+            }
+            return true;
         } else if (mActions.containsKey((int) action.getId())) {
             mActionListener.onAction((int) action.getId(), getActionIndex(action));
             handled = true;
@@ -416,6 +644,13 @@ public class VideoPlayerGlue extends MaxControlsVideoPlayerGlue<PlayerAdapter> i
 
         if (checkLongActionDisabled(action)) {
             return false;
+        }
+
+        if (action.getId() == R.id.action_lyrics) {
+            if (mOnLyricsLongClicked != null) {
+                mOnLyricsLongClicked.run();
+                return true;
+            }
         }
 
         boolean handled = false;

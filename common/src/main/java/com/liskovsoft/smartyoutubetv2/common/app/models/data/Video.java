@@ -94,6 +94,7 @@ public final class Video {
     public String dislikeCount;
     public String subscriberCount;
     public float volume = 1.0f;
+    public float loudnessDb = 0.0f;
     public boolean deArrowProcessed;
     public boolean isLiveEnd;
     public boolean isShuffled;
@@ -795,7 +796,14 @@ public final class Video {
         }
 
         volume = formatInfo.getVolumeLevel();
+        loudnessDb = formatInfo.getLoudnessDb();
         isUnplayable = formatInfo.isUnplayable();
+        if (durationMs <= 0) {
+            long lenSec = Helpers.parseLong(formatInfo.getLengthSeconds());
+            if (lenSec > 0) {
+                durationMs = lenSec * 1_000;
+            }
+        }
     }
 
     public void sync(DislikeData dislikeData) {
@@ -835,6 +843,11 @@ public final class Video {
         video.nextMediaItem = nextMediaItem;
         video.shuffleMediaItem = shuffleMediaItem;
         video.durationMs = durationMs;
+        video.author = author;
+        video.badge = badge;
+        video.previewUrl = previewUrl;
+        video.itemType = itemType;
+        video.category = category;
 
         if (getGroup() != null) {
             video.setGroup(getGroup().copy()); // Needed for proper multi row fragments sync (row id == group id)

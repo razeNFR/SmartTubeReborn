@@ -23,6 +23,7 @@ import com.google.android.exoplayer2.source.sabr.protos.videostreaming.StreamerC
 import com.google.android.exoplayer2.source.sabr.protos.videostreaming.StreamerContext.ClientInfo;
 import com.google.android.exoplayer2.source.sabr.protos.videostreaming.TimeRange;
 import com.google.android.exoplayer2.source.sabr.protos.videostreaming.VideoPlaybackAbrRequest;
+import com.google.android.exoplayer2.upstream.BandwidthMeter;
 import com.google.protobuf.ByteString;
 
 import java.util.ArrayList;
@@ -91,6 +92,11 @@ public class SabrManifest implements FilterableManifest<SabrManifest> {
     private final Map<Integer, SabrStream> sabrStreams;
     private int sabrRequestNumber = -1;
     private final FormatSelector emptySelector;
+    @Nullable private BandwidthMeter bandwidthMeter;
+
+    public void setBandwidthMeter(@Nullable BandwidthMeter bandwidthMeter) {
+        this.bandwidthMeter = bandwidthMeter;
+    }
 
     public SabrManifest(
             long availabilityStartTimeMs,
@@ -234,6 +240,16 @@ public class SabrManifest implements FilterableManifest<SabrManifest> {
         return Utils.updateQuery(activeStream.getUrl(), "rn", ++sabrRequestNumber);
     }
 
+    private static int getBandwidthOverride() {
+        try {
+            String value = (String) Class.forName("android.os.SystemProperties")
+                    .getMethod("get", String.class).invoke(null, "debug.smarttube.bwe");
+            return value == null || value.isEmpty() ? -1 : Integer.parseInt(value);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
     public VideoPlaybackAbrRequest createVideoPlaybackAbrRequest(int trackType, boolean isInit) {
         return createVideoPlaybackAbrRequest(trackType, isInit, C.TIME_UNSET);
     }
@@ -249,12 +265,22 @@ public class SabrManifest implements FilterableManifest<SabrManifest> {
         Format selectedAudioFormat = getFormatSelector(C.TRACK_TYPE_AUDIO).getSelectedFormat();
         int height = trackType == C.TRACK_TYPE_VIDEO && selectedVideoFormat != null
                 ? selectedVideoFormat.height : -1;
-        int bandwidthEstimate = trackType == C.TRACK_TYPE_VIDEO && selectedVideoFormat != null
+        long formatBitrate = trackType == C.TRACK_TYPE_VIDEO && selectedVideoFormat != null
                 ? selectedVideoFormat.bitrate : selectedAudioFormat != null ? selectedAudioFormat.bitrate : -1;
+        // Report real measured link throughput (floored above format bitrate) so YouTube's SABR server doesn't pace at 128kbps/2.5Mbps
+        long measuredBitrate = bandwidthMeter != null ? bandwidthMeter.getBitrateEstimate() : -1;
+        long minTargetBitrate = formatBitrate > 0 ? Math.max(formatBitrate * 4L, 20_000_000L) : 20_000_000L;
+        long bandwidthEstimate = Math.max(measuredBitrate, minTargetBitrate);
+
+        // Testing: adb shell setprop debug.smarttube.bwe <bits per second>
+        int bandwidthOverride = getBandwidthOverride();
+        if (bandwidthOverride > 0) {
+            bandwidthEstimate = bandwidthOverride;
+        }
 
         FormatId formatId = getFormatSelector(trackType).getSelectedFormatId();
         long startTimeMs = isInit ? 0 : seekTimeUs != C.TIME_UNSET
-                ? seekTimeUs / 1_000 : activeStream.getSegmentStartTimeMs(formatId != null ? formatId.getItag() : -1);
+                ? seekTimeUs / 1_000 : Math.max(0, activeStream.getSegmentStartTimeMs(formatId != null ? formatId.getItag() : -1));
 
         ClientAbrState.Builder clientAbrStateBuilder = ClientAbrState.newBuilder()
                 .setSabrForceMaxNetworkInterruptionDurationMs(0)

@@ -45,9 +45,28 @@ public class TrackInfoFormatter2 {
         mHighBitrateStr = TrackSelectorUtil.buildHighBitrateMark(format);
     }
 
+    public void setAudioOnly(boolean audioOnly) {
+        if (audioOnly) {
+            mResolutionStr = "AUDIO";
+            mFpsStr = "";
+            mCodecStr = "";
+            mBitrateStr = "";
+            mHdrStr = "";
+            mHighBitrateStr = "";
+        } else if ("AUDIO".equals(mResolutionStr)) {
+            mResolutionStr = "";
+            mCodecStr = "";
+        }
+    }
+
     public void setAudioFormat(Format format) {
         if (format == null) {
             return;
+        }
+
+        if ("AUDIO".equals(mResolutionStr)) {
+            String codec = TrackSelectorUtil.extractCodec(format);
+            mCodecStr = codec != null ? codec.toUpperCase() : "";
         }
 
         mChannelsStr = TrackSelectorUtil.buildChannels(format);

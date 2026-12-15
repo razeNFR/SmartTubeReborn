@@ -64,22 +64,22 @@ public class SubtitleSettingsPresenter extends BasePresenter<Void> {
     //    settingsPresenter.appendRadioCategory(subtitleLanguageTitle, options);
     //}
 
-    private void appendSubtitleStyleCategory(AppDialogPresenter settingsPresenter) {
+    void appendSubtitleStyleCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createSubtitleStylesCategory(getContext());
         settingsPresenter.appendRadioCategory(category.title, category.options);
     }
 
-    private void appendSubtitleSizeCategory(AppDialogPresenter settingsPresenter) {
+    void appendSubtitleSizeCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createSubtitleSizeCategory(getContext());
         settingsPresenter.appendRadioCategory(category.title, category.options);
     }
 
-    private void appendSubtitlePositionCategory(AppDialogPresenter settingsPresenter) {
+    void appendSubtitlePositionCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createSubtitlePositionCategory(getContext());
         settingsPresenter.appendRadioCategory(category.title, category.options);
     }
 
-    private void appendMoreSubtitlesSwitch(AppDialogPresenter settingsPresenter) {
+    void appendMoreSubtitlesSwitch(AppDialogPresenter settingsPresenter) {
         settingsPresenter.appendSingleSwitch(UiOptionItem.from("Unlock more subtitles",
                 option -> MediaServiceData.instance().setMoreSubtitlesUnlocked(option.isSelected()),
                 MediaServiceData.instance().isMoreSubtitlesUnlocked()));

@@ -70,17 +70,36 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         ImageView mImageView = (ImageView) Helpers.getField(this, "mImageView");
         if (mTextView != null && mImageView != null) {
             mTextView.setMaxLines(mImageView.getVisibility() == View.GONE ? EXPANDED_MAX_LINES : NORMAL_MAX_LINES);
+            if (com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.isEnabled(getActivity())) {
+                mTextView.setTextColor(0xFFE8EAED);
+                mImageView.setColorFilter(0xFF9AA0A6);
+            }
         }
 
+        Button mButton = (Button) Helpers.getField(this, "mButton");
         if (mDialogData.getActionText() != null) {
             setButtonText(mDialogData.getActionText());
             setButtonClickListener(v -> mDialogData.onAction());
-        } else {
-            Button mButton = (Button) Helpers.getField(this, "mButton");
-
-            if (mButton != null) {
-                mButton.setVisibility(View.GONE);
+            if (mButton != null && com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.isEnabled(getActivity())) {
+                float d = getResources().getDisplayMetrics().density;
+                int accent = com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.getAccentColor(getActivity());
+                android.graphics.drawable.GradientDrawable normal = new android.graphics.drawable.GradientDrawable();
+                normal.setCornerRadius(22 * d);
+                normal.setColor(0x26FFFFFF);
+                normal.setStroke(Math.max(1, (int) d), 0x33FFFFFF);
+                android.graphics.drawable.GradientDrawable focused = new android.graphics.drawable.GradientDrawable();
+                focused.setCornerRadius(22 * d);
+                focused.setColor(accent);
+                android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+                bg.addState(new int[] {android.R.attr.state_focused}, focused);
+                bg.addState(new int[] {}, normal);
+                mButton.setBackground(bg);
+                mButton.setTextColor(0xFFFFFFFF);
+                mButton.setAllCaps(false);
+                mButton.setOnFocusChangeListener((v, hasFocus) -> mButton.setTextColor(hasFocus ? 0xFF0B1A33 : 0xFFFFFFFF));
             }
+        } else if (mButton != null) {
+            mButton.setVisibility(View.GONE);
         }
     }
 

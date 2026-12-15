@@ -191,8 +191,9 @@ public class BackupAndRestoreManager implements MotherActivity.OnPermissions {
             File destination = new File(target, mSharedPrefsDir.getName());
             FileHelpers.copy(mSharedPrefsDir, destination, file -> Helpers.endsWithAny(file.getName(), Utils.BACKUP_PREFS), null);
 
-            // Don't store unique id
+            // Don't store unique id or plaintext YouTube Music session cookies
             FileHelpers.delete(new File(destination, HiddenPrefs.SHARED_PREFERENCES_NAME + ".xml"));
+            FileHelpers.delete(new File(destination, "ytmusic_auth.xml"));
         }
 
         if (mFilesDir.isDirectory() && !FileHelpers.isEmpty(mFilesDir)) {
@@ -214,12 +215,26 @@ public class BackupAndRestoreManager implements MotherActivity.OnPermissions {
             return;
         }
 
+        File existingYtmAuth = new File(mSharedPrefsDir, "ytmusic_auth.xml");
+        File preservedYtmAuth = null;
+        if (existingYtmAuth.isFile()) {
+            preservedYtmAuth = new File(mContext.getCacheDir(), "ytmusic_auth.preserve.xml");
+            FileHelpers.copy(existingYtmAuth, preservedYtmAuth);
+        }
+
         if (mSharedPrefsDir.isDirectory()) {
             // remove old data
             FileHelpers.delete(mSharedPrefsDir);
         }
 
         FileHelpers.copy(sharedPrefsBackupDir, mSharedPrefsDir);
+        if (preservedYtmAuth != null && preservedYtmAuth.isFile()) {
+            File restoredYtmAuth = new File(mSharedPrefsDir, "ytmusic_auth.xml");
+            if (!restoredYtmAuth.exists()) {
+                FileHelpers.copy(preservedYtmAuth, restoredYtmAuth);
+            }
+            FileHelpers.delete(preservedYtmAuth);
+        }
         FileHelpers.copy(filesBackupDir, mFilesDir);
         fixFileNames(mSharedPrefsDir);
 

@@ -1032,6 +1032,14 @@ public class BrowseSupportFragment extends BaseSupportFragment {
         mMainFragmentScaleEnabled = enable;
     }
 
+    // MOD: headers drawn over the page (the page doesn't move). No pre layout and no scene animation,
+    // the host animates the headers itself from BrowseTransitionListener.onHeadersTransitionStart
+    private boolean mOverlayHeaders;
+
+    public void setOverlayHeaders(boolean overlay) {
+        mOverlayHeaders = overlay;
+    }
+
     void startHeadersTransitionInternal(final boolean withHeaders) {
         if (getFragmentManager().isDestroyed()) {
             return;
@@ -1042,7 +1050,7 @@ public class BrowseSupportFragment extends BaseSupportFragment {
         mShowingHeaders = withHeaders;
         mMainFragmentAdapter.onTransitionPrepare();
         mMainFragmentAdapter.onTransitionStart();
-        onExpandTransitionStart(!withHeaders, new Runnable() {
+        onExpandTransitionStart(!withHeaders || mOverlayHeaders, new Runnable() {
             @Override
             public void run() {
                 mHeadersSupportFragment.onTransitionPrepare();
@@ -1331,7 +1339,8 @@ public class BrowseSupportFragment extends BaseSupportFragment {
     }
 
     void createHeadersTransition() {
-        mHeadersTransition = TransitionHelper.loadTransition(getContext(),
+        mHeadersTransition = mOverlayHeaders ? TransitionHelper.createTransitionSet(false)
+                : TransitionHelper.loadTransition(getContext(),
                 mShowingHeaders
                         ? R.transition.lb_browse_headers_in : R.transition.lb_browse_headers_out);
 

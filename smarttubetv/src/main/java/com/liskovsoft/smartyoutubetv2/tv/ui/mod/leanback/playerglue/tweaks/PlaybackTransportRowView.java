@@ -110,8 +110,10 @@ public class PlaybackTransportRowView extends LinearLayout {
                 }
             } else if (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT) {
                 if (getFocusedChild() instanceof ViewGroup) {
-                    return FocusFinder.getInstance().findNextFocus(
+                    View next = FocusFinder.getInstance().findNextFocus(
                             (ViewGroup) getFocusedChild(), focused, direction);
+                    // MOD: end of the buttons row: stay (otherwise the unhandled key starts seeking)
+                    return next != null ? next : focused;
                 }
             }
         }

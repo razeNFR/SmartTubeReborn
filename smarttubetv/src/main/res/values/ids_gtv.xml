@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="gtv_card_scrim" type="id" />
+    <item name="gtv_card_text" type="id" />
+    <item name="gtv_card_title" type="id" />
+    <item name="gtv_card_info" type="id" />
+    <item name="gtv_card_views" type="id" />
+    <item name="gtv_search_bar" type="id" />
+    <item name="gtv_search_mic" type="id" />
+    <item name="gtv_menu_top" type="id" />
+    <item name="gtv_menu_profile" type="id" />
+    <item name="gtv_menu_search" type="id" />
+    <item name="gtv_card_likes_request" type="id" />
+    <item name="gtv_action_more" type="id" />
+    <item name="gtv_player_pills" type="id" />
+    <item name="gtv_player_more_panel" type="id" />
+    <item name="gtv_seek_thumb_styled" type="id" />
+    <item name="gtv_action_gap_1" type="id" />
+    <item name="gtv_action_gap_2" type="id" />
+    <item name="gtv_action_gap_3" type="id" />
+    <item name="gtv_dialog_styled" type="id" />
+</resources>

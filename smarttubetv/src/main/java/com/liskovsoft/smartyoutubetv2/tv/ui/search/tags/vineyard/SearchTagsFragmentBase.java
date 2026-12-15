@@ -61,7 +61,13 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         super.onCreate(savedInstanceState);
 
         mProgressBarManager = new ProgressBarManager();
-        mResultsPresenter = new CustomListRowPresenter();
+        boolean isModern = getContext() != null && com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.isEnabled(getContext());
+        mResultsPresenter = isModern
+                ? new CustomListRowPresenter(androidx.leanback.widget.FocusHighlight.ZOOM_FACTOR_XSMALL)
+                : new CustomListRowPresenter();
+        if (isModern) {
+            mResultsPresenter.setHeaderPresenter(new com.liskovsoft.smartyoutubetv2.tv.presenter.GtvRowHeaderPresenter());
+        }
         mResultsPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
         mResultsAdapter = new ArrayObjectAdapter(mResultsPresenter);
         mTagsPresenter = new TagPresenter();

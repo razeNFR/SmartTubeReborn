@@ -25,6 +25,7 @@ public abstract class MaxControlsVideoPlayerGlue<T extends PlayerAdapter>
         extends PlaybackTransportControlGlue<T> implements TopEdgeFocusListener, PlayerView {
     private String mQualityInfo;
     private Video mVideo;
+    private boolean mAudioStageMode;
     private WeakReference<PlaybackTransportRowPresenter.ViewHolder> mTransportViewHolder;
     private WeakReference<AbstractDetailsDescriptionPresenter.ViewHolder> mDescriptionViewHolder;
 
@@ -95,6 +96,7 @@ public abstract class MaxControlsVideoPlayerGlue<T extends PlayerAdapter>
                 viewHolder.setTopEdgeFocusListener(MaxControlsVideoPlayerGlue.this);
                 viewHolder.setQualityInfo(mQualityInfo);
                 viewHolder.setDateVisibility(isControlsVisible());
+                viewHolder.setAudioStageMode(mAudioStageMode);
                 // Don't uncomment
                 // Reset to defaults
                 //viewHolder.setSeekPreviewTitle(null);
@@ -107,7 +109,9 @@ public abstract class MaxControlsVideoPlayerGlue<T extends PlayerAdapter>
                 vh.setOnKeyListener(null);
             }
         };
-        rowPresenter.setDescriptionPresenter(detailsPresenter);
+        // Google TV: channel, big title and info pills
+        rowPresenter.setDescriptionPresenter(com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.isEnabled(getContext()) ?
+                new com.liskovsoft.smartyoutubetv2.tv.util.ModernPlayerStyle.DescriptionPresenter() : detailsPresenter);
         return rowPresenter;
     }
 
@@ -132,6 +136,26 @@ public abstract class MaxControlsVideoPlayerGlue<T extends PlayerAdapter>
     @Override
     public void setVideo(Video video) {
         mVideo = video;
+    }
+
+    public void setAudioStageMode(boolean active) {
+        mAudioStageMode = active;
+        ViewHolder vh = getTransportViewHolder();
+        if (vh != null) {
+            vh.setAudioStageMode(active);
+        }
+    }
+
+    @Override
+    protected void notifyMetadataChanged() {
+        ViewHolder vh = getTransportViewHolder();
+        PlaybackRowPresenter presenter = getPlaybackRowPresenter();
+        if (vh != null && presenter instanceof PlaybackTransportRowPresenter && getControlsRow() != null) {
+            // Update description/metadata directly in place without triggering a full RecyclerView row rebind!
+            ((PlaybackTransportRowPresenter) presenter).rebindDescriptionInPlace(vh);
+            return;
+        }
+        super.notifyMetadataChanged();
     }
 
     @Override

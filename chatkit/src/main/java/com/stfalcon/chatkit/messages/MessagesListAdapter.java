@@ -767,6 +767,15 @@ public class MessagesListAdapter<MESSAGE extends IMessage>
         };
     }
 
+    private Drawable.ConstantState focusedBubble;
+
+    /**
+     * MOD: background of the focused message (null: the style's selected color)
+     */
+    public void setFocusedBubble(Drawable drawable) {
+        focusedBubble = drawable != null ? drawable.getConstantState() : null;
+    }
+
     private View.OnFocusChangeListener getMessageFocusChangeListener(final Wrapper<MESSAGE> wrapper) {
         return (v, hasFocus) -> {
             // Change background of the focused message
@@ -780,12 +789,15 @@ public class MessagesListAdapter<MESSAGE extends IMessage>
             int paddingRight = bubble.getPaddingRight();
             int paddingBottom = bubble.getPaddingBottom();
 
-            if (hasFocus) {
+            if (focusedBubble != null) {
+                // MOD: custom focus look on the whole row (avatar included), the bubble stays transparent
+                v.setBackground(hasFocus ? focusedBubble.newDrawable().mutate() : null);
+            } else if (hasFocus) {
                 // Invert text and bg color
                 Drawable originalBackground = messagesListStyle.getIncomingBubbleDrawable();
                 Drawable shapeBackground = messagesListStyle.getIncomingBubbleSelectedDrawable();
                 bubble.setBackground(new LayerDrawable(new Drawable[]{originalBackground, shapeBackground}));
-            } else {
+            } else if (!hasFocus) {
                 // Revert to original
                 Drawable originalBackground = messagesListStyle.getIncomingBubbleDrawable();
                 bubble.setBackground(originalBackground);

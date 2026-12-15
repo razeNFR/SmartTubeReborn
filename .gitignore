@@ -34,6 +34,17 @@ Thumbs.db
 .google
 build/
 
+# Signing keys & local secrets (NEVER commit!)
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+google-services.json
+**/google-services.json
+.env
+*.env
+
 # my other stuff
 /smartyoutubetv2/release
 /smarttube/release

@@ -104,6 +104,11 @@ public class CommentsController extends BasePlayerController {
                     public void onCommentLongClicked(CommentItem commentItem) {
                         toggleLike(this, commentItem);
                     }
+
+                    @Override
+                    public CommentItem getParentComment() {
+                        return commentItem;
+                    }
                 };
 
                 showDialog(nestedReceiver, title);

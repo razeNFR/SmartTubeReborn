@@ -17,6 +17,9 @@
 
     <uses-permission android:name="${applicationId}.ACCESS_VIDEO_DATA" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
@@ -48,6 +51,7 @@
         android:name="com.liskovsoft.smartyoutubetv2.tv.ui.main.MainApplication"
         android:usesCleartextTraffic="true"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
         android:allowAudioPlaybackCapture="true"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
@@ -203,6 +207,32 @@
             android:name="com.liskovsoft.smartyoutubetv2.tv.ui.webbrowser.WebBrowserActivity"
             android:launchMode="singleInstance"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|layoutDirection"
+            android:screenOrientation="unspecified"/>
+
+        <!-- YouTube Music sign-in (in-app browser) -->
+        <activity
+            android:name="com.liskovsoft.smartyoutubetv2.tv.ui.music.YtMusicLoginActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|layoutDirection|keyboard|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="unspecified"/>
+
+        <!-- YouTube Music album / playlist / mix page -->
+        <activity
+            android:name="com.liskovsoft.smartyoutubetv2.tv.ui.music.MusicCollectionActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|layoutDirection"
+            android:screenOrientation="unspecified"/>
+
+        <!-- YouTube Music artist page -->
+        <activity
+            android:name="com.liskovsoft.smartyoutubetv2.tv.ui.music.MusicArtistActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|layoutDirection"
+            android:screenOrientation="unspecified"/>
+
+        <!-- Dedicated YouTube Music search page -->
+        <activity
+            android:name="com.liskovsoft.smartyoutubetv2.tv.ui.music.MusicSearchActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|layoutDirection|keyboard|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:screenOrientation="unspecified"/>
 
         <!-- BEGIN Launchers (used inside tvQuickActions. Don't rename them or move!) -->

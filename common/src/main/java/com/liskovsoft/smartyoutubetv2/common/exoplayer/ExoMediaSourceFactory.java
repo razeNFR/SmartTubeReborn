@@ -43,6 +43,8 @@ import com.liskovsoft.sharedutils.okhttp.OkHttpManager;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.errors.DashDefaultLoadErrorHandlingPolicy;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.errors.SabrDefaultLoadErrorHandlingPolicy;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.errors.TrackErrorFixer;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.RangeCapDataSource;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.TimingDataSource;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.googlecommon.common.helpers.DefaultHeaders;
@@ -50,21 +52,34 @@ import com.liskovsoft.googlecommon.common.helpers.DefaultHeaders;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import okhttp3.OkHttpClient;
 
 public class ExoMediaSourceFactory {
     private static final String TAG = ExoMediaSourceFactory.class.getSimpleName();
     @SuppressLint("StaticFieldLeak")
     //private static ExoMediaSourceFactory sInstance;
-    private static final int MAX_SEGMENTS_PER_LOAD = 1; // default - 1 (1-5)
+    private static final int MAX_DASH_SEGMENTS_PER_LOAD = 3; // Merge up to 3 adjacent DASH segments (capped at 9.5 MB)
+    private static final int MAX_SABR_SEGMENTS_PER_LOAD = 1;
     private static final String USER_AGENT = DefaultHeaders.APP_USER_AGENT;
+    private static final int MEDIA_READ_TIMEOUT_MS = 8_000;
+    private static final AtomicInteger CRONET_THREAD_ID = new AtomicInteger(1);
+    private static final ExecutorService CRONET_EXECUTOR = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "cronet-media-" + CRONET_THREAD_ID.getAndIncrement());
+        t.setDaemon(true);
+        return t;
+    });
     @SuppressLint("StaticFieldLeak")
-    private static final DefaultBandwidthMeter BANDWIDTH_METER = new DefaultBandwidthMeter();
+    private static volatile DefaultBandwidthMeter sBandwidthMeter;
     private final Context mContext;
     private static final Uri DASH_MANIFEST_URI = Uri.parse("https://example.com/test.mpd");
     private static final String DASH_MANIFEST_EXTENSION = "mpd";
     private static final String HLS_PLAYLIST_EXTENSION = "m3u8";
-    private static final boolean USE_BANDWIDTH_METER = false;
+    private static final boolean USE_BANDWIDTH_METER = true;
     private TrackErrorFixer mTrackErrorFixer;
     private DataSource.Factory mMediaDataSourceFactory;
 
@@ -103,16 +118,80 @@ public class ExoMediaSourceFactory {
         return mediaSources[0]; // item with max resolution
     }
 
+    private DefaultBandwidthMeter getBandwidthMeter() {
+        DefaultBandwidthMeter meter = sBandwidthMeter;
+        if (meter == null) {
+            synchronized (ExoMediaSourceFactory.class) {
+                meter = sBandwidthMeter;
+                if (meter == null) {
+                    meter = new DefaultBandwidthMeter.Builder(mContext)
+                            .setInitialBitrateEstimate(25_000_000L)
+                            .build();
+                    sBandwidthMeter = meter;
+                }
+            }
+        }
+        return meter;
+    }
+
     /**
      * Returns a new DataSource factory.
      *
-     * @param useBandwidthMeter Whether to set {@link #BANDWIDTH_METER} as a listener to the new
+     * @param useBandwidthMeter Whether to set {@link #sBandwidthMeter} as a listener to the new
      *                          DataSource factory.
      * @return A new DataSource factory.
      */
     private DataSource.Factory buildDataSourceFactory(boolean useBandwidthMeter) {
-        DefaultBandwidthMeter bandwidthMeter = useBandwidthMeter ? BANDWIDTH_METER : null;
-        return new DefaultDataSourceFactory(mContext, bandwidthMeter, buildHttpDataSourceFactory(useBandwidthMeter));
+        String engineName = getEngineName(getPlayerDataSource());
+        android.util.Log.i("STPerf", "[net] media DataSource engine=" + engineName);
+        // Pass null listener to DefaultDataSourceFactory so bandwidthMeter isn't registered twice (already attached to HttpDataSource)
+        DataSource.Factory factory = new DefaultDataSourceFactory(mContext, null, buildHttpDataSourceFactory(useBandwidthMeter));
+        factory = new RangeCapDataSource.Factory(factory);
+        return com.liskovsoft.smartyoutubetv2.common.BuildConfig.DEBUG
+                ? new TimingDataSource.Factory(factory, engineName)
+                : factory;
+    }
+
+    /**
+     * Testing: the engine may be overridden without rebuild<br/>
+     * adb shell setprop debug.smarttube.engine okhttp|cronet|default
+     */
+    private int getPlayerDataSource() {
+        String engine = Utils.getSystemProperty("debug.smarttube.engine");
+
+        if ("okhttp".equals(engine)) {
+            return PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP;
+        } else if ("cronet".equals(engine)) {
+            return PlayerTweaksData.PLAYER_DATA_SOURCE_CRONET;
+        } else if ("default".equals(engine)) {
+            return PlayerTweaksData.PLAYER_DATA_SOURCE_DEFAULT;
+        }
+
+        return PlayerTweaksData.instance(mContext).getPlayerDataSource();
+    }
+
+    /**
+     * YouTube's media servers sometimes stop sending data in the middle of a response.
+     * Without data for this long the request is aborted and retried (instead of waiting for the 20 sec api timeout).<br/>
+     * Testing: adb shell setprop debug.smarttube.timeout <ms>
+     */
+    private static int getMediaReadTimeoutMs() {
+        String timeout = Utils.getSystemProperty("debug.smarttube.timeout");
+
+        if (timeout != null) {
+            try {
+                return Integer.parseInt(timeout);
+            } catch (NumberFormatException e) {
+                // NOP
+            }
+        }
+
+        return MEDIA_READ_TIMEOUT_MS;
+    }
+
+    private String getEngineName(int source) {
+        return source == PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP ? "okhttp" :
+                source == PlayerTweaksData.PLAYER_DATA_SOURCE_CRONET && CronetManager.getEngine(mContext) != null ? "cronet" : "default";
     }
 
     /**
@@ -123,9 +202,8 @@ public class ExoMediaSourceFactory {
      * @return A new HttpDataSource factory.
      */
     private HttpDataSource.Factory buildHttpDataSourceFactory(boolean useBandwidthMeter) {
-        PlayerTweaksData tweaksData = PlayerTweaksData.instance(mContext);
-        int source = tweaksData.getPlayerDataSource();
-        DefaultBandwidthMeter bandwidthMeter = useBandwidthMeter ? BANDWIDTH_METER : null;
+        int source = getPlayerDataSource();
+        DefaultBandwidthMeter bandwidthMeter = useBandwidthMeter ? getBandwidthMeter() : null;
         return source == PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP ? buildOkHttpDataSourceFactory(bandwidthMeter) :
                         source == PlayerTweaksData.PLAYER_DATA_SOURCE_CRONET && CronetManager.getEngine(mContext) != null ? buildCronetDataSourceFactory(bandwidthMeter) :
                                 buildDefaultHttpDataSourceFactory(bandwidthMeter);
@@ -180,6 +258,7 @@ public class ExoMediaSourceFactory {
     }
 
     private MediaSource buildSabrMediaSource(MediaItemFormatInfo formatInfo) {
+        android.util.Log.i("STPerf", "[net] opening SABR source (client=" + (formatInfo != null && formatInfo.getClientInfo() != null ? formatInfo.getClientInfo().getClientName() : "?") + ")");
         // Are you using FrameworkSampleSource or ExtractorSampleSource when you build your player?
         SabrMediaSource sabrSource = new SabrMediaSource.Factory(
                 getSabrChunkSourceFactory(),
@@ -194,6 +273,7 @@ public class ExoMediaSourceFactory {
     }
 
     private MediaSource buildDashMediaSource(MediaItemFormatInfo formatInfo) {
+        android.util.Log.i("STPerf", "[net] opening DASH source (client=" + (formatInfo != null && formatInfo.getClientInfo() != null ? formatInfo.getClientInfo().getClientName() : "?") + ")");
         // Are you using FrameworkSampleSource or ExtractorSampleSource when you build your player?
         DashMediaSource dashSource = new DashMediaSource.Factory(
                 getDashChunkSourceFactory(),
@@ -241,7 +321,11 @@ public class ExoMediaSourceFactory {
 
     private SabrManifest getSabrManifest(MediaItemFormatInfo formatInfo) {
         SabrManifestParser parser = new SabrManifestParser();
-        return parser.parse(formatInfo);
+        SabrManifest manifest = parser.parse(formatInfo);
+        if (manifest != null) {
+            manifest.setBandwidthMeter(getBandwidthMeter());
+        }
+        return manifest;
     }
 
     private DashManifest getManifest(MediaItemFormatInfo formatInfo) {
@@ -275,7 +359,11 @@ public class ExoMediaSourceFactory {
      * Use OkHttp for networking
      */
     private HttpDataSource.Factory buildOkHttpDataSourceFactory(DefaultBandwidthMeter bandwidthMeter) {
-        OkHttpDataSourceFactory dataSourceFactory = new OkHttpDataSourceFactory(OkHttpManager.instance().getClient(), USER_AGENT,
+        // Same connection pool, but a stalled media request fails fast and gets retried
+        OkHttpClient mediaClient = OkHttpManager.instance().getClient().newBuilder()
+                .readTimeout(getMediaReadTimeoutMs(), TimeUnit.MILLISECONDS)
+                .build();
+        OkHttpDataSourceFactory dataSourceFactory = new OkHttpDataSourceFactory(mediaClient, USER_AGENT,
                 bandwidthMeter);
         addCommonHeaders(dataSourceFactory);
         return dataSourceFactory;
@@ -285,11 +373,11 @@ public class ExoMediaSourceFactory {
         CronetDataSourceFactory dataSourceFactory =
                 new CronetDataSourceFactory(
                         new CronetEngineWrapper(CronetManager.getEngine(mContext)),
-                        Executors.newSingleThreadExecutor(),
+                        CRONET_EXECUTOR,
                         null,
                         bandwidthMeter,
                         (int) OkHttpManager.getConnectTimeoutMs(),
-                        (int) OkHttpManager.getReadTimeoutMs(),
+                        getMediaReadTimeoutMs(),
                         true,
                         USER_AGENT);
         addCommonHeaders(dataSourceFactory);
@@ -302,7 +390,7 @@ public class ExoMediaSourceFactory {
     private HttpDataSource.Factory buildDefaultHttpDataSourceFactory(DefaultBandwidthMeter bandwidthMeter) {
         DefaultHttpDataSourceFactory dataSourceFactory = new DefaultHttpDataSourceFactory(
                 USER_AGENT, bandwidthMeter, (int) OkHttpManager.getConnectTimeoutMs(),
-                (int) OkHttpManager.getReadTimeoutMs(), true); // allowCrossProtocolRedirects = true
+                getMediaReadTimeoutMs(), true); // allowCrossProtocolRedirects = true
 
         addCommonHeaders(dataSourceFactory); // cause troubles for some users
         return dataSourceFactory;
@@ -361,12 +449,12 @@ public class ExoMediaSourceFactory {
 
     @NonNull
     private SabrChunkSource.Factory getSabrChunkSourceFactory() {
-        return new DefaultSabrChunkSource.Factory(getMediaDataSourceFactory(), MAX_SEGMENTS_PER_LOAD);
+        return new DefaultSabrChunkSource.Factory(getMediaDataSourceFactory(), MAX_SABR_SEGMENTS_PER_LOAD);
     }
 
     @NonNull
     private DashChunkSource.Factory getDashChunkSourceFactory() {
-        return new DefaultDashChunkSource.Factory(getMediaDataSourceFactory(), MAX_SEGMENTS_PER_LOAD);
+        return new DefaultDashChunkSource.Factory(getMediaDataSourceFactory(), MAX_DASH_SEGMENTS_PER_LOAD);
     }
 
     private DataSource.Factory getMediaDataSourceFactory() {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google TV: fades the hero image into the background (from the text side) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:startColor="@color/gtv_background"
+        android:centerColor="#99101318"
+        android:endColor="#00101318" />
+</shape>

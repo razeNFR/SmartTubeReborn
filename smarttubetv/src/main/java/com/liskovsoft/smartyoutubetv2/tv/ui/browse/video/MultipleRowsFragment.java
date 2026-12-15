@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.video;
 
+import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicGridRowPresenter;
 import android.os.Bundle;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
@@ -9,6 +10,7 @@ import androidx.leanback.widget.ClassPresenterSelector;
 import androidx.leanback.widget.HeaderItem;
 import androidx.leanback.widget.ListRow;
 import androidx.leanback.widget.ListRowPresenter;
+import androidx.leanback.widget.FocusHighlight;
 import androidx.leanback.widget.OnItemViewSelectedListener;
 import androidx.leanback.widget.Presenter;
 import androidx.leanback.widget.Row;
@@ -16,6 +18,7 @@ import androidx.leanback.widget.RowPresenter;
 import androidx.leanback.widget.RowPresenter.ViewHolder;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
@@ -24,12 +27,22 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.interfaces.VideoGrou
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ChannelHeaderPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.GtvRowHeaderPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ChannelHeaderPresenter.ChannelHeaderCallback;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicCardPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicQuickPickCardPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.base.LongClickPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicMoodHeaderPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicMoodHeaderPresenter.MusicMoodRow;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomListRowPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
+import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseFragment;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.gtv.GtvHeroView;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
@@ -41,6 +54,9 @@ import java.util.List;
 import java.util.Map;
 
 public abstract class MultipleRowsFragment extends RowsSupportFragment implements VideoSection {
+    private static final float ROWS_TOP_GTV = GtvHeroView.ROWS_TOP;
+    private static final int ROWS_CLIP_MARGIN_DP = 48;
+    private int mOriginPaddingLeft = -1;
     private static final String TAG = MultipleRowsFragment.class.getSimpleName();
     private UriBackgroundManager mBackgroundManager;
     private ArrayObjectAdapter mRowsAdapter;
@@ -50,6 +66,10 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     private VideoGroupPresenter mMainPresenter;
     private VideoCardPresenter mCardPresenter;
     private ShortsCardPresenter mShortsPresenter;
+    private MusicCardPresenter mMusicPresenter;
+    private MusicQuickPickCardPresenter mMusicQuickPickPresenter;
+    private MusicMoodRow mMusicMoodRow;
+    private boolean mIsMusicMode;
     private int mSelectedRowIndex = -1;
     private ChannelHeaderCallback mChannelHeaderCallback;
 
@@ -60,11 +80,55 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         mMainPresenter = getMainPresenter();
         mCardPresenter = new VideoCardPresenter();
         mShortsPresenter = new ShortsCardPresenter();
+        mMusicPresenter = new MusicCardPresenter();
+        mMusicQuickPickPresenter = new MusicQuickPickCardPresenter();
         mBackgroundManager = ((LeanbackActivity) getActivity()).getBackgroundManager();
 
         setupAdapter();
         setupEventListeners();
         applyPendingUpdates();
+    }
+
+    /**
+     * Google TV: the selected row sits below the big presentation of the focused video
+     */
+    public void setMusicMode(boolean musicMode) {
+        if (mIsMusicMode != musicMode) {
+            mIsMusicMode = musicMode;
+            setAlignment(0);
+        }
+    }
+
+    @Override
+    public void setAlignment(int windowAlignOffsetFromTop) {
+        boolean isModern = getContext() != null && getParentFragment() instanceof BrowseFragment && ModernCardStyle.isEnabled(getContext());
+        boolean isMusic = mIsMusicMode || mMusicMoodRow != null;
+
+        if (isModern) {
+            if (isMusic) {
+                windowAlignOffsetFromTop = (int) (getResources().getDisplayMetrics().density * 130);
+            } else {
+                windowAlignOffsetFromTop = (int) (getResources().getDisplayMetrics().heightPixels * ROWS_TOP_GTV);
+            }
+        }
+
+        super.setAlignment(windowAlignOffsetFromTop);
+
+        // The rows above the selected one are hidden (they would cover the big presentation)
+        if (isModern && getVerticalGridView() != null) {
+            int topEdge = isMusic
+                    ? (int) (getResources().getDisplayMetrics().density * 24)
+                    : windowAlignOffsetFromTop - (int) (getResources().getDisplayMetrics().density * ROWS_CLIP_MARGIN_DP);
+            if (mOriginPaddingLeft == -1) {
+                mOriginPaddingLeft = getVerticalGridView().getPaddingLeft();
+            }
+            // Room for the icon rail on the left
+            int paddingLeft = mOriginPaddingLeft + getResources().getDimensionPixelSize(R.dimen.gtv_rail_width);
+            // No bottom padding: the next row peeks at the bottom of the screen
+            getVerticalGridView().setPadding(paddingLeft, Math.max(topEdge, 0),
+                    getVerticalGridView().getPaddingRight(), 0);
+            getVerticalGridView().setClipToPadding(!isMusic);
+        }
     }
 
     protected void addHeader(ChannelHeaderCallback callback) {
@@ -90,12 +154,24 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         }
 
         if (mRowsAdapter == null) {
-            mRowPresenter = new CustomListRowPresenter();
+            // Google TV: lighter zoom, the focused card doesn't touch its neighbours
+            mRowPresenter = ModernCardStyle.isEnabled(getContext()) ?
+                    new CustomListRowPresenter(FocusHighlight.ZOOM_FACTOR_XSMALL) : new CustomListRowPresenter();
+            if (ModernCardStyle.isEnabled(getContext())) {
+                mRowPresenter.setHeaderPresenter(new GtvRowHeaderPresenter());
+            }
             mRowPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
 
             ClassPresenterSelector presenterSelector = new ClassPresenterSelector();
             presenterSelector.addClassPresenter(ListRow.class, mRowPresenter);
             presenterSelector.addClassPresenter(ChannelHeaderCallback.class, new ChannelHeaderPresenter());
+            presenterSelector.addClassPresenter(MusicMoodRow.class, new MusicMoodHeaderPresenter());
+            // YouTube Music "Quick picks": 4 rows that scroll column by column
+            MusicGridRowPresenter gridPresenter = new MusicGridRowPresenter(FocusHighlight.ZOOM_FACTOR_XSMALL, 4);
+            if (ModernCardStyle.isEnabled(getContext())) {
+                gridPresenter.setHeaderPresenter(new GtvRowHeaderPresenter());
+            }
+            presenterSelector.addClassPresenter(MusicGridRowPresenter.MusicGridRow.class, gridPresenter);
 
             mRowsAdapter = new ArrayObjectAdapter(presenterSelector);
             setAdapter(mRowsAdapter);
@@ -107,14 +183,20 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         setOnItemViewSelectedListener(new ItemViewSelectedListener());
         mCardPresenter.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
         mShortsPresenter.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
+        mMusicPresenter.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
+        mMusicQuickPickPresenter.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
     }
 
     @Override
     public void clear() {
         if (mRowsAdapter != null) {
             mRowsAdapter.clear();
+            mMusicMoodRow = null;
             if (mChannelHeaderCallback != null) {
                 mRowsAdapter.add(mChannelHeaderCallback);
+            } else if (mIsMusicMode) {
+                mMusicMoodRow = new MusicMoodRow();
+                mRowsAdapter.add(0, mMusicMoodRow);
             }
         }
 
@@ -214,8 +296,11 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
             return;
         }
 
-        // Correct position depending on the search bar presence
-        if (group.getPosition() != -1 && mChannelHeaderCallback != null) {
+        // Correct position depending on the search bar or music mood bar presence
+        if (group.getType() == MediaGroup.TYPE_MUSIC && !mIsMusicMode) {
+            setMusicMode(true);
+        }
+        if (group.getPosition() != -1 && (mChannelHeaderCallback != null || mMusicMoodRow != null || group.getType() == MediaGroup.TYPE_MUSIC)) {
             group.setPosition(group.getPosition() + 1);
         }
 
@@ -224,22 +309,33 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         if (action == VideoGroup.ACTION_REPLACE) {
             if (group.getPosition() == -1) {
                 clear();
-            } else {
+            } else if (group.isEmpty()) {
                 removeById(group.getId());
+                return;
+            } else {
+                VideoGroupObjectAdapter existing = mVideoGroupAdapters.get(group.getId());
+                if (existing != null) {
+                    freeze(true);
+                    existing.replaceAll(group);
+                    freeze(false);
+                    return;
+                }
             }
         } else if (action == VideoGroup.ACTION_REMOVE) {
             VideoGroupObjectAdapter adapter = mVideoGroupAdapters.get(group.getId());
             if (adapter != null) {
                 adapter.remove(group);
+                if (adapter.isEmpty()) {
+                    removeById(group.getId());
+                }
             }
             return;
         } else if (action == VideoGroup.ACTION_SYNC) {
-            VideoGroupObjectAdapter adapter = mVideoGroupAdapters.get(group.getId());
-            if (adapter != null) {
-                freeze(true);
+            freeze(true);
+            for (VideoGroupObjectAdapter adapter : mVideoGroupAdapters.values()) {
                 adapter.sync(group);
-                freeze(false);
             }
+            freeze(false);
             return;
         }
 
@@ -253,11 +349,37 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
             HeaderItem rowHeader = new HeaderItem(group.getTitle());
             int videoGroupId = group.getId(); // Create unique int from category.
 
-            VideoGroupObjectAdapter videoGroupAdapter = new VideoGroupObjectAdapter(group, group.isShorts() ? mShortsPresenter : mCardPresenter);
+            if (group.getType() == MediaGroup.TYPE_MUSIC && mMusicMoodRow == null && mChannelHeaderCallback == null) {
+                mMusicMoodRow = new MusicMoodRow();
+                mRowsAdapter.add(0, mMusicMoodRow);
+                if (mSelectedRowIndex <= 0) {
+                    mSelectedRowIndex = 1;
+                }
+            }
+            LongClickPresenter cardPresenter = group.isShorts() ? mShortsPresenter : mCardPresenter;
+            boolean isMusicGrid = !group.isShorts() && group.getType() == MediaGroup.TYPE_MUSIC
+                    && group.getMediaGroup() != null && group.getMediaGroup().getItemsPerColumn() > 1;
+            if (isMusicGrid) {
+                cardPresenter = mMusicQuickPickPresenter;
+            } else if (!group.isShorts() && group.getType() == MediaGroup.TYPE_MUSIC) {
+                String rowTitle = group.getTitle() != null ? group.getTitle().toLowerCase(java.util.Locale.ROOT) : "";
+                if (rowTitle.contains("sélection rapide") || rowTitle.contains("quick picks") || rowTitle.contains("speed dial")
+                        || rowTitle.contains("reprises") || rowTitle.contains("covers")
+                        || rowTitle.contains("tendance") || rowTitle.contains("trending")
+                        || rowTitle.contains("titres") || rowTitle.contains("songs") || rowTitle.contains("tracks")) {
+                    cardPresenter = mMusicQuickPickPresenter;
+                } else if (!rowTitle.contains("clip") && !rowTitle.contains("music video")
+                        && !rowTitle.contains("vidéos musicales") && !rowTitle.contains("videos musicales")
+                        && !rowTitle.contains("official video") && !rowTitle.contains("live performance")
+                        && !rowTitle.contains("performances live")) {
+                    cardPresenter = mMusicPresenter;
+                }
+            }
+            VideoGroupObjectAdapter videoGroupAdapter = new VideoGroupObjectAdapter(group, cardPresenter);
 
             mVideoGroupAdapters.put(videoGroupId, videoGroupAdapter);
 
-            ListRow row = new ListRow(rowHeader, videoGroupAdapter);
+            ListRow row = isMusicGrid ? new MusicGridRowPresenter.MusicGridRow(rowHeader, videoGroupAdapter) : new ListRow(rowHeader, videoGroupAdapter);
 
             if (group.getPosition() == -1 || group.getPosition() > mRowsAdapter.size()) {
                 mRowsAdapter.add(row);
@@ -357,6 +479,10 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
                 mBackgroundManager.setBackgroundFrom((Video) item);
 
                 mMainPresenter.onVideoItemSelected((Video) item);
+
+                if (getParentFragment() instanceof BrowseFragment) {
+                    ((BrowseFragment) getParentFragment()).onVideoFocused((Video) item);
+                }
 
                 checkScrollEnd((Video)item);
             }

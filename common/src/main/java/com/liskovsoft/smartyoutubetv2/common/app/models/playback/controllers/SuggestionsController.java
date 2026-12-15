@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicQueue;
 import android.text.TextUtils;
 import android.util.Pair;
 
@@ -178,13 +179,16 @@ public class SuggestionsController extends BasePlayerController {
             return;
         }
 
+        MediaGroup mediaGroup = group.getMediaGroup();
+        if (mediaGroup == null || mediaGroup.getNextPageKey() == null) {
+            return;
+        }
+
         Log.d(TAG, "continueGroup: start continue group: " + group.getTitle());
 
         if (showLoading) {
             getPlayer().showProgressBar(true);
         }
-
-        MediaGroup mediaGroup = group.getMediaGroup();
 
         Disposable continueAction = mContentService.continueGroupObserve(mediaGroup)
                 .subscribe(
@@ -280,9 +284,14 @@ public class SuggestionsController extends BasePlayerController {
         Video result = null;
         Video next = Playlist.instance().getNext();
 
+        Video musicNext = !getVideo().isRemote && !getVideo().isShuffled ? MusicQueue.getNext(getVideo()) : null;
+
         if (next != null) {
             next.fromQueue = true;
             result = next;
+        } else if (musicNext != null) {
+            // Music: follow the YouTube Music queue shown in "Up next"
+            result = musicNext;
         } else if (!getVideo().isShuffled &&
                 Helpers.startsWith(getVideo().getPlaylistId(), "RD") &&
                 getVideo().hasNextPlaylist()) {
@@ -309,6 +318,8 @@ public class SuggestionsController extends BasePlayerController {
             if (previous != null) {
                 previous.fromQueue = true;
                 result = previous;
+            } else if (!getVideo().isRemote) {
+                result = MusicQueue.getPrevious(getVideo());
             }
         }
 

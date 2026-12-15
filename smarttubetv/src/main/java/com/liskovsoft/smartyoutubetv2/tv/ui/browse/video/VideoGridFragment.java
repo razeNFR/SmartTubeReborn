@@ -1,8 +1,25 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.video;
 
+import android.content.Context;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
-import android.widget.Toast;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.drawable.DrawableCompat;
+import androidx.leanback.widget.FocusHighlight;
+import androidx.leanback.widget.VerticalGridView;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.gtv.FadingVerticalGridView;
+import android.widget.Toast;
 import androidx.leanback.widget.OnItemViewSelectedListener;
 import androidx.leanback.widget.Presenter;
 import androidx.leanback.widget.Row;
@@ -89,10 +106,20 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
     }
 
     private void setupAdapter() {
-        VerticalGridPresenter presenter = new CustomVerticalGridPresenter();
-        presenter.setNumberOfColumns(
-                GridFragmentHelper.getMaxColsNum(getContext(), isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width, mVideoGridScale)
-        );
+        boolean isModern = getContext() != null && ModernCardStyle.isEnabled(getContext());
+        // Google TV: lighter zoom, the focused card doesn't touch its neighbours
+        VerticalGridPresenter presenter = isModern ?
+                new CustomVerticalGridPresenter(R.layout.gtv_vertical_grid, R.id.browse_grid, FocusHighlight.ZOOM_FACTOR_XSMALL) : new CustomVerticalGridPresenter();
+        if (isModern) {
+            // Google TV: a fixed number of columns that fill exactly the space between the rail and the right edge
+            int columns = isShorts() ? GTV_SHORTS_COLUMNS : GTV_COLUMNS;
+            presenter.setNumberOfColumns(columns);
+            mCardPresenter.setGridLayout(columns, getGtvGridWidthPx(), dpToPx(GTV_HORIZONTAL_SPACING_DP));
+        } else {
+            presenter.setNumberOfColumns(
+                    GridFragmentHelper.getMaxColsNum(getContext(), isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width, mVideoGridScale)
+            );
+        }
         presenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
         setGridPresenter(presenter);
 
@@ -101,6 +128,139 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
             setAdapter(mGridAdapter);
         }
     }
+
+    // region Google TV layout
+
+    private static final int GTV_COLUMNS = 3;
+    private static final int GTV_SHORTS_COLUMNS = 5;
+    // Room for the zoomed focused card and its ring (the grid clips what is outside its bounds)
+    private static final int GTV_FOCUS_ROOM_DP = 16;
+    private static final int GTV_FADE_OVER_ITEMS_DP = 12; // the fade also covers the top of the items scrolled under the title
+    private static final int GTV_HORIZONTAL_SPACING_DP = 16;
+    private static final int GTV_VERTICAL_SPACING_DP = 20;
+    private static final int GTV_START_MARGIN_DP = 48; // after the rail
+    private static final int GTV_END_MARGIN_DP = 40;
+    private static final float GTV_GRID_TOP = 0.22f; // under the section title
+    private TextView mSectionTitle;
+    private TextView mSectionSubtitle;
+    private String mPendingTitle;
+    private String mPendingSubtitle;
+    private int mPendingIconResId;
+
+    private int dpToPx(int dp) {
+        return (int) (dp * getResources().getDisplayMetrics().density);
+    }
+
+    protected boolean hasBrowseRail() {
+        return true;
+    }
+
+    protected float getGtvTopFraction() {
+        return GTV_GRID_TOP;
+    }
+
+    private int getGtvStartPx() {
+        int rail = hasBrowseRail() ? getResources().getDimensionPixelSize(R.dimen.gtv_rail_width) : 0;
+        return rail + dpToPx(GTV_START_MARGIN_DP);
+    }
+
+    private int getGtvGridWidthPx() {
+        return getResources().getDisplayMetrics().widthPixels - getGtvStartPx() - dpToPx(GTV_END_MARGIN_DP);
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+
+        if (getContext() == null || !ModernCardStyle.isEnabled(getContext()) || !(view instanceof ViewGroup) || getBrowseGrid() == null) {
+            return;
+        }
+
+        int topPx = (int) (getResources().getDisplayMetrics().heightPixels * getGtvTopFraction());
+
+        // Same grid and navigation, only the placement changes: aligned after the rail, under the section title
+        VerticalGridView grid = getBrowseGrid();
+        int room = dpToPx(GTV_FOCUS_ROOM_DP);
+        // The grid starts under the title: the rows going up disappear at its top edge (like on the home page).
+        // Inside, a small padding keeps the zoomed focused card and its ring entirely visible.
+        FrameLayout.LayoutParams gridParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.START);
+        gridParams.topMargin = topPx - room;
+        gridParams.leftMargin = getGtvStartPx() - room;
+        gridParams.rightMargin = dpToPx(GTV_END_MARGIN_DP) - room;
+        grid.setLayoutParams(gridParams);
+        grid.setPadding(room, room, room, room);
+        grid.setHorizontalSpacing(dpToPx(GTV_HORIZONTAL_SPACING_DP));
+        grid.setVerticalSpacing(dpToPx(GTV_VERTICAL_SPACING_DP));
+        grid.setClipToPadding(false);
+
+        // Soft edge where the rows disappear under the title (above the room of the zoomed focused card)
+        if (grid instanceof FadingVerticalGridView) {
+            ((FadingVerticalGridView) grid).setTopFadeHeight(room + dpToPx(GTV_FADE_OVER_ITEMS_DP));
+        }
+
+        addSectionHeader((ViewGroup) view);
+    }
+
+    private void addSectionHeader(ViewGroup root) {
+        Context context = root.getContext();
+        float density = getResources().getDisplayMetrics().density;
+        int heightPx = getResources().getDisplayMetrics().heightPixels;
+
+        mSectionTitle = new TextView(context);
+        mSectionTitle.setTextColor(ContextCompat.getColor(context, R.color.gtv_text_primary));
+        mSectionTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        mSectionTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        mSectionTitle.setCompoundDrawablePadding((int) (12 * density));
+        mSectionTitle.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams titleParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        titleParams.leftMargin = getGtvStartPx();
+        titleParams.topMargin = (int) (heightPx * 0.07f);
+        root.addView(mSectionTitle, titleParams);
+
+        mSectionSubtitle = new TextView(context);
+        mSectionSubtitle.setTextColor(ContextCompat.getColor(context, R.color.gtv_text_secondary));
+        mSectionSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        FrameLayout.LayoutParams subtitleParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        subtitleParams.leftMargin = getGtvStartPx();
+        subtitleParams.topMargin = (int) (heightPx * 0.145f);
+        root.addView(mSectionSubtitle, subtitleParams);
+
+        applySectionInfo();
+    }
+
+    /**
+     * Google TV: title (with icon) and short description of the section
+     */
+    public void setSectionInfo(String title, int iconResId, String subtitle) {
+        mPendingTitle = title;
+        mPendingIconResId = iconResId;
+        mPendingSubtitle = subtitle;
+        applySectionInfo();
+    }
+
+    private void applySectionInfo() {
+        if (mSectionTitle == null || getContext() == null) {
+            return;
+        }
+
+        mSectionTitle.setText(mPendingTitle);
+        Drawable icon = mPendingIconResId > 0 ? ContextCompat.getDrawable(getContext(), mPendingIconResId) : null;
+        if (icon != null) {
+            int size = dpToPx(26);
+            icon = DrawableCompat.wrap(icon.mutate());
+            DrawableCompat.setTint(icon, ModernCardStyle.getAccentColor(getContext()));
+            icon.setBounds(0, 0, size, size);
+        }
+        mSectionTitle.setCompoundDrawablesRelative(icon, null, null, null);
+
+        mSectionSubtitle.setText(mPendingSubtitle);
+        mSectionSubtitle.setVisibility(TextUtils.isEmpty(mPendingSubtitle) ? View.GONE : View.VISIBLE);
+    }
+
+    // endregion
 
     @Override
     public int getPosition() {

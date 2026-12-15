@@ -22,6 +22,9 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
     public static final int CARD_PREVIEW_DISABLED = 0;
     public static final int CARD_PREVIEW_MUTED = 1;
     public static final int CARD_PREVIEW_FULL = 2;
+    // Google TV: the preview plays in the big presentation above the rows, not in the card
+    public static final int CARD_PREVIEW_HERO_MUTED = 3;
+    public static final int CARD_PREVIEW_HERO_FULL = 4;
     public static final int CHANNEL_SORTING_NEW_CONTENT = 0;
     public static final int CHANNEL_SORTING_NAME = 1;
     public static final int CHANNEL_SORTING_DEFAULT = 2;
@@ -312,9 +315,6 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
     }
 
     public void setMenuItemIndex(int index, Long menuItem) {
-        //int currentIndex = getMenuItemIndex(menuItem);
-        //index = currentIndex < index ? index - 1 : index;
-
         mMenuItemsOrdered.remove(menuItem);
 
         if (index <= mMenuItemsOrdered.size()) {
@@ -342,6 +342,10 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
 
     public int getCardPreviewType() {
         return mCardPreviewType;
+    }
+
+    public boolean isHeroPreviewEnabled() {
+        return mCardPreviewType == CARD_PREVIEW_HERO_MUTED || mCardPreviewType == CARD_PREVIEW_HERO_FULL;
     }
 
     public void setCardPreviewType(int type) {
@@ -374,52 +378,39 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
 
     private void initColorSchemes() {
         mColorSchemes.add(new ColorScheme(
-                R.string.color_scheme_teal,
-                null,
-                null,
-                null,
+                R.string.accent_reborn_red,
+                0xFFFF5252,
+                0x33FF5252,
                 mContext));
         mColorSchemes.add(new ColorScheme(
-                R.string.color_scheme_dark_grey,
-                "App.Theme.DarkGrey.Player",
-                "App.Theme.DarkGrey.Browse",
-                "App.Theme.DarkGrey.Preferences",
+                R.string.accent_celestial_blue,
+                0xFF8AB4F8,
+                0x338AB4F8,
                 mContext));
         mColorSchemes.add(new ColorScheme(
-                R.string.color_scheme_red,
-                "App.Theme.Red.Player",
-                "App.Theme.Red.Browse",
-                "App.Theme.Red.Preferences",
+                R.string.accent_solar_amber,
+                0xFFFFB74D,
+                0x33FFB74D,
                 mContext));
         mColorSchemes.add(new ColorScheme(
-                R.string.color_scheme_dark_grey_oled,
-                "App.Theme.DarkGrey.OLED.Player",
-                "App.Theme.DarkGrey.OLED.Browse",
-                "App.Theme.DarkGrey.Preferences",
+                R.string.accent_emerald_green,
+                0xFF81C995,
+                0x3381C995,
                 mContext));
         mColorSchemes.add(new ColorScheme(
-                R.string.color_scheme_teal_oled,
-                "App.Theme.Leanback.OLED.Player",
-                "App.Theme.Leanback.OLED.Browse",
-                null,
+                R.string.accent_neon_purple,
+                0xFFC58AF9,
+                0x33C58AF9,
                 mContext));
         mColorSchemes.add(new ColorScheme(
-                R.string.color_scheme_dark_grey_monochrome,
-                "App.Theme.DarkGrey2.OLED.Player",
-                "App.Theme.DarkGrey2.OLED.Browse",
-                "App.Theme.DarkGrey.Preferences",
+                R.string.accent_coral_pink,
+                0xFFFF80AB,
+                0x33FF80AB,
                 mContext));
         mColorSchemes.add(new ColorScheme(
-                R.string.color_scheme_dark_blue,
-                "App.Theme.Leanback.Blue.Player",
-                "App.Theme.Leanback.Blue.Browse",
-                "App.Theme.Leanback.Blue.Preferences",
-                mContext));
-        mColorSchemes.add(new ColorScheme(
-                R.string.color_scheme_dark_blue_oled,
-                "App.Theme.Leanback.Blue.OLED.Player",
-                "App.Theme.Leanback.Blue.OLED.Browse",
-                "App.Theme.Leanback.Blue.Preferences",
+                R.string.accent_pure_white,
+                0xFFE8EAED,
+                0x33E8EAED,
                 mContext));
     }
 
@@ -431,7 +422,7 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
         //mIsCardAnimatedPreviewsEnabled = Helpers.parseBoolean(split, 0, true);
         mVideoGridScale = Helpers.parseFloat(split, 1, 1.0f); // 4 cards in a row
         mUIScale = Helpers.parseFloat(split, 2, 1.0f);
-        mColorSchemeIndex = Helpers.parseInt(split, 3, 1);
+        mColorSchemeIndex = Helpers.parseInt(split, 3, 0);
         mIsCardMultilineTitleEnabled = Helpers.parseBoolean(split, 4, true);
         mChannelCategorySorting = Helpers.parseInt(split, 5, CHANNEL_SORTING_LAST_VIEWED);
         mPlaylistsStyle = Helpers.parseInt(split, 6, PLAYLISTS_STYLE_GRID);
@@ -476,8 +467,8 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
             }
         }
 
-        if (mColorSchemes.size() <= mColorSchemeIndex) {
-            mColorSchemeIndex = mColorSchemes.size() - 1;
+        if (mColorSchemes.size() <= mColorSchemeIndex || mColorSchemeIndex < 0) {
+            mColorSchemeIndex = 0;
         }
         
         updateDefaultValues();
@@ -507,16 +498,19 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
         public final int playerThemeResId;
         public final int browseThemeResId;
         public final int settingsThemeResId;
+        public final int accentColor;
+        public final int accentDimColor;
 
         public ColorScheme(int nameResId,
-                           String playerTheme,
-                           String browseTheme,
-                           String settingsTheme,
+                           int accentColor,
+                           int accentDimColor,
                            Context context) {
             this.nameResId = nameResId;
-            this.playerThemeResId = Helpers.getResourceId(playerTheme, "style", context);
-            this.browseThemeResId = Helpers.getResourceId(browseTheme, "style", context);
-            this.settingsThemeResId = Helpers.getResourceId(settingsTheme, "style", context);
+            this.playerThemeResId = Helpers.getResourceId("App.Theme.GoogleTV.Player", "style", context);
+            this.browseThemeResId = Helpers.getResourceId("App.Theme.GoogleTV.Browse", "style", context);
+            this.settingsThemeResId = Helpers.getResourceId("App.Theme.GoogleTV.Preferences", "style", context);
+            this.accentColor = accentColor;
+            this.accentDimColor = accentDimColor;
         }
     }
 

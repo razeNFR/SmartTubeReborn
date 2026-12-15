@@ -22,8 +22,11 @@ import android.content.ContextWrapper;
 import android.content.res.Resources;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -32,6 +35,7 @@ import android.view.WindowManager;
 import android.widget.TextView;
 import androidx.annotation.RestrictTo;
 import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 //import androidx.appcompat.R;
 
 import static androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP;
@@ -60,6 +64,19 @@ class TooltipPopup {
 
         mContentView = LayoutInflater.from(mContext).inflate(R.layout.abc_tooltip, null);
         mMessageView = (TextView) mContentView.findViewById(R.id.message);
+
+        if (ModernCardStyle.isEnabled(mContext)) {
+            float density = mContext.getResources().getDisplayMetrics().density;
+            GradientDrawable pill = new GradientDrawable();
+            pill.setCornerRadius(14 * density);
+            pill.setColor(0xF0151822);
+            pill.setStroke(Math.max(1, (int) (1.3f * density)), ModernCardStyle.getAccentColor(mContext));
+            mMessageView.setBackground(pill);
+            mMessageView.setTextColor(0xFFFFFFFF);
+            mMessageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            mMessageView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            mMessageView.setPadding((int) (12 * density), (int) (5 * density), (int) (12 * density), (int) (5 * density));
+        }
 
         mLayoutParams.setTitle(getClass().getSimpleName());
         mLayoutParams.packageName = mContext.getPackageName();

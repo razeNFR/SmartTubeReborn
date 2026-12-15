@@ -11,6 +11,10 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerU
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
+import com.liskovsoft.smartyoutubetv2.common.misc.LyricsService;
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper;
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicQueue;
+import com.liskovsoft.smartyoutubetv2.common.misc.SleepTimerManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
@@ -40,6 +44,9 @@ public class VideoStateController extends BasePlayerController {
     @Nullable
     private Boolean mIsRestoreActualLive;
     private long mSleepTimerStartMs;
+    private boolean mSleepTimerBannerShown;
+    @Nullable
+    private String mVideoMusicSlot;
 
     @Override
     public void onInit() {
@@ -67,6 +74,9 @@ public class VideoStateController extends BasePlayerController {
         if (!item.equals(getVideo())) {
             mNewVideoTimeMs = System.currentTimeMillis();
         }
+        mVideoMusicSlot = MusicHelper.getActiveMusicSlot();
+        com.liskovsoft.smartyoutubetv2.common.misc.MusicAudioSettings.setActiveTrack(
+                getContext(), MusicHelper.isMusic(item), item != null ? item.loudnessDb : 0f);
 
         setPlayEnabled(true); // video just added
 
@@ -140,14 +150,16 @@ public class VideoStateController extends BasePlayerController {
             setPlayEnabled(getPlayer().getPlayWhenReady());
             saveState();
         }
+        com.liskovsoft.smartyoutubetv2.common.misc.MusicAudioSettings.clearActiveTrack();
     }
 
     @Override
     public boolean onKeyDown(int keyCode) {
         mSleepTimerStartMs = System.currentTimeMillis();
 
-        // Remove error msg if needed
-        if (getPlayer() != null && getPlayerData().getSleepTimerHours() > 0) {
+        // Remove sleep-timer banner only if it was actually displayed (avoids rebuilding HUD on every key press!)
+        if (mSleepTimerBannerShown && getPlayer() != null) {
+            mSleepTimerBannerShown = false;
             getPlayer().setVideo(getVideo());
         }
 
@@ -165,6 +177,15 @@ public class VideoStateController extends BasePlayerController {
             saveState();
         }
 
+        // Pre-warm next track info & lyrics smoothly in background during music playback
+        if (getPlayer().isPlaying() && getVideo() != null && MusicHelper.isMusic(getVideo())) {
+            long posMs = getPlayer().getPositionMs();
+            long durMs = getPlayer().getDurationMs();
+            if (posMs >= 12_000L || (durMs > 0 && durMs - posMs <= 25_000L)) {
+                MusicQueue.preloadNext(getVideo());
+            }
+        }
+
         checkSleepTimer();
     }
 
@@ -173,11 +194,21 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
+        if (SleepTimerManager.consumeIfExpired()) {
+            getPlayer().setPlayWhenReady(false);
+            getPlayer().setTitle(getContext().getString(R.string.player_sleep_timer));
+            mSleepTimerBannerShown = true;
+            getPlayer().showOverlay(true);
+            Helpers.enableScreensaver(getActivity());
+            return;
+        }
+
         float sleepHours = getPlayerData().getSleepTimerHours();
         if (sleepHours > 0 && System.currentTimeMillis() - mSleepTimerStartMs > sleepHours * 60 * 60 * 1_000) {
             getPlayer().setPlayWhenReady(false);
             getPlayer().setTitle(getContext().getString(R.string.player_sleep_timer)
                     + " (" + getContext().getResources().getQuantityString(R.plurals.hours, (int) sleepHours, Helpers.toString(sleepHours)) + ")");
+            mSleepTimerBannerShown = true;
             getPlayer().showOverlay(true);
             Helpers.enableScreensaver(getActivity());
         }
@@ -228,7 +259,12 @@ public class VideoStateController extends BasePlayerController {
         //restoreFormats();
 
         // In this state video length is not undefined.
-        restoreState();
+        if (item != null && item.isLive) {
+            restorePosition();
+            restorePendingPosition();
+        }
+        restoreVolume();
+        restorePitch();
     }
 
     @Override
@@ -295,6 +331,10 @@ public class VideoStateController extends BasePlayerController {
     @Override
     public void onSourceChanged(Video item) {
         // At this stage video isn't loaded yet. So format switch isn't take any resources.
+        if (item != null && !item.isLive) {
+            restorePosition();
+            restorePendingPosition();
+        }
         restoreFormats();
     }
 
@@ -386,12 +426,13 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
-        State state = getStateService().getByVideoId(item.videoId);
+        State state = (MusicHelper.isMusic(item))
+                ? null : getStateService().getByVideoId(item.videoId);
 
-        // Reset position of music videos
+        // Reset position of music videos or videos considered finished
         boolean isShort = state != null && state.durationMs < MUSIC_VIDEO_MAX_DURATION_MS
                 && !getPlayerTweaksData().isRememberPositionOfShortVideosEnabled();
-        boolean isVideoEnded = state != null && state.durationMs - state.positionMs < 3_000;
+        boolean isVideoEnded = state != null && !item.isLive && isConsideredFinished(state.positionMs, state.durationMs);
         boolean isLive = item.isLive;
 
         if (getPlayerTweaksData().isRememberPositionOfLiveVideosEnabled() && item.isFullLive()) {
@@ -404,7 +445,8 @@ public class VideoStateController extends BasePlayerController {
             isShort = false;
         }
 
-        if (isShort || isVideoEnded || isLive) {
+        boolean isMusic = MusicHelper.isMusic(item);
+        if (isShort || isVideoEnded || isLive || isMusic) {
             resetPosition(item);
         }
     }
@@ -523,6 +565,11 @@ public class VideoStateController extends BasePlayerController {
         if (video == null || getPlayer() == null || !getPlayer().containsMedia()) {
             return;
         }
+        if (MusicHelper.isMusic(video)) {
+            video.percentWatched = 0;
+            getStateService().removeByVideoId(video.videoId);
+            return;
+        }
 
         // Exceptional cases:
         // 1) Track is ended
@@ -531,20 +578,63 @@ public class VideoStateController extends BasePlayerController {
         long durationMs = getPlayer().getDurationMs();
         long positionMs = getPlayer().getPositionMs();
         long remainsMs = durationMs - positionMs;
-        boolean isPositionActual = remainsMs > 1_000;
+        SponsorBlockController sbController = getController(SponsorBlockController.class);
+        boolean inFinalOutro = !video.isLive && sbController != null
+                && sbController.isInFinalOutro(video.videoId, positionMs, durationMs);
+        boolean isConsideredDone = !video.isLive && (isConsideredFinished(positionMs, durationMs) || inFinalOutro);
+        boolean isPositionActual = remainsMs > 1_000 && !isConsideredDone;
         boolean isLiveBroken = video.isLive && durationMs <= 30_000; // live without a history
         if (isPositionActual && !isLiveBroken) { // partially viewed
             State state = new State(video, positionMs, durationMs, getPlayer().getSpeed());
             getStateService().save(state);
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.clearLocallyFinished(video.videoId);
             // Sync video. You could safely use it later to restore state.
             video.sync(state);
         } else { // fully viewed
             // Mark video as fully viewed. This could help to restore proper progress marker on the video card later.
             getStateService().save(new State(video, durationMs, durationMs, getPlayer().getSpeed()));
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.markLocallyFinished(video.videoId);
             video.markFullyViewed();
         }
 
         Playlist.instance().sync(video);
+    }
+
+    /**
+     * Returns true if the user has watched far enough into a video to show it in "Continue watching".
+     * Ignores accidental opens / first few seconds (&lt; 30s, or &lt; 15s for videos under 3 min).
+     */
+    public static boolean isStartedEnoughForContinueWatching(long positionMs, long durationMs) {
+        if (durationMs <= 0 || positionMs <= 0) {
+            return false;
+        }
+        if (durationMs < 45_000L) {
+            return (positionMs * 100f) / durationMs >= 25f;
+        }
+        long minStartMs = durationMs < 180_000L ? 15_000L : 30_000L;
+        return positionMs >= minStartMs;
+    }
+
+    /**
+     * Adaptive completion threshold so videos left during their outro/endscreen don't linger in
+     * "Continue watching" and restart from 0:00 if re-opened.
+     */
+    public static boolean isConsideredFinished(long positionMs, long durationMs) {
+        if (durationMs <= 0) {
+            return false;
+        }
+        long remainsMs = durationMs - positionMs;
+        if (remainsMs <= 3_000L) {
+            return true;
+        }
+        float percent = (positionMs * 100f) / durationMs;
+        if (durationMs < 300_000L) { // < 5 min
+            return remainsMs < 25_000L || percent >= 90f;
+        } else if (durationMs <= 1_800_000L) { // 5 - 30 min
+            return remainsMs < 45_000L || percent >= 92f;
+        } else { // > 30 min
+            return remainsMs < 90_000L || percent >= 95f;
+        }
     }
 
     private void restorePosition() {
@@ -554,12 +644,15 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
-        State state = getStateService().getByVideoId(item.videoId);
+        State state = (MusicHelper.isMusic(item))
+                ? null : getStateService().getByVideoId(item.videoId);
 
-        boolean stateIsOutdated = isStateOutdated(state, item);
+        boolean isMusic = MusicHelper.isMusic(item);
+        boolean stateIsOutdated = !isMusic && isStateOutdated(state, item);
         if (stateIsOutdated) { // check that the user logged in
             // Web state is buggy on short videos (e.g. video clips)
-            boolean isLongVideo = getPlayer().getDurationMs() > MUSIC_VIDEO_MAX_DURATION_MS;
+            long durationMs = getPlayer().getDurationMs() > 0 ? getPlayer().getDurationMs() : item.getDurationMs();
+            boolean isLongVideo = durationMs > MUSIC_VIDEO_MAX_DURATION_MS;
             if (isLongVideo) {
                 state = new State(item, item.getPositionMs());
             }
@@ -568,7 +661,8 @@ public class VideoStateController extends BasePlayerController {
         // Set actual position for live videos with uncommon length
         if (item.isLive && (state == null || state.durationMs - state.positionMs < Math.max(RESTORE_LIVE_BUFFER_MS, getLiveThreshold()))) {
             // Add buffer. Should I take into account segment offset???
-            state = new State(item, getPlayer().getDurationMs() - getLiveBuffer());
+            long durationMs = getPlayer().getDurationMs() > 0 ? getPlayer().getDurationMs() : item.getDurationMs();
+            state = new State(item, durationMs - getLiveBuffer());
         }
 
         // Do I need to check that item isn't live? (state != null && !item.isLive)
@@ -594,7 +688,8 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
-        MediaServiceManager.instance().updateHistory(video, Math.max(getPlayer().getPositionMs(), 3_000)); // 0 == fully watched
+        long positionMs = Math.max(getPlayer().getPositionMs(), 3_000);
+        MediaServiceManager.instance().updateHistory(video, positionMs, mVideoMusicSlot);
     }
 
     /**
@@ -608,7 +703,12 @@ public class VideoStateController extends BasePlayerController {
         Video item = getVideo();
 
         if (item.pendingPosMs > 0) {
-            getPlayer().setPositionMs(item.pendingPosMs);
+            long targetPos = item.pendingPosMs;
+            long durMs = getPlayer().getDurationMs();
+            if (durMs > 5_000 && targetPos >= durMs - 2_000) {
+                targetPos = Math.max(0, durMs - 3_000);
+            }
+            getPlayer().setPositionMs(targetPos);
             item.pendingPosMs = 0;
         }
     }
@@ -631,7 +731,8 @@ public class VideoStateController extends BasePlayerController {
         if (liveEnd || isMusicVideo()) {
             getPlayer().setSpeed(1.0f);
         } else {
-            State state = getStateService().getByVideoId(item.videoId);
+            State state = (MusicHelper.isMusic(item))
+                ? null : getStateService().getByVideoId(item.videoId);
             float speed = getPlayerData().getSpeed(item.channelId);
             getPlayer().setSpeed(
                     state != null && getPlayerData().isSpeedPerVideoEnabled() ? state.speed :
@@ -658,9 +759,14 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
+        boolean isMusic = MusicHelper.isMusic(getVideo());
+        com.liskovsoft.smartyoutubetv2.common.misc.MusicAudioSettings.setActiveTrack(
+                getContext(), isMusic, getVideo().loudnessDb);
+
         float newVolume = getPlayerData().getPlayerVolume();
 
-        if (getPlayerTweaksData().isPlayerAutoVolumeEnabled()) {
+        if (getPlayerTweaksData().isPlayerAutoVolumeEnabled()
+                && (!isMusic || !com.liskovsoft.smartyoutubetv2.common.misc.MusicAudioSettings.isNormalizerEnabled(getContext()))) {
             //newVolume *= getVideo().volume;
             //newVolume = getVideo().volume;
             if (newVolume < 1f) {
@@ -713,7 +819,7 @@ public class VideoStateController extends BasePlayerController {
         }
 
         Video item = getVideo();
-        return item.belongsToMusic();
+        return MusicHelper.isMusic(item);
     }
 
     //private void setPositionMs(long positionMs) {

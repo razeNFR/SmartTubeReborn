@@ -6,6 +6,8 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.view.FocusFinder;
+import androidx.leanback.widget.BrowseFrameLayout;
 import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
 import androidx.leanback.app.BrowseSupportFragment;
@@ -306,7 +308,9 @@ public class MultiGridFragment extends Fragment implements BrowseSupportFragment
     public void onViewCreated(View view, Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         HorizontalGridView gridDock = (HorizontalGridView) view.findViewById(R.id.browse_grid_dock);
-        gridDock.setAdapter(new MultiGridAdapter());
+        if (!isFixedLayout()) {
+            gridDock.setAdapter(new MultiGridAdapter());
+        }
         gridDock.setOnChildSelectedListener(new OnChildSelectedListener() {
             @Override
             public void onChildSelected(ViewGroup parent, View view, int position, long id) {
@@ -329,6 +333,10 @@ public class MultiGridFragment extends Fragment implements BrowseSupportFragment
         mGridViewHolder2.getGridView().setOnChildLaidOutListener(mChildLaidOutListener2);
         //gridDock.addView(mGridViewHolder2.view);
 
+        if (isFixedLayout()) {
+            setupFixedLayout(view, gridDock);
+        }
+
         mSceneAfterEntranceTransition = TransitionHelper.createScene(gridDock, new Runnable() {
             @Override
             public void run() {
@@ -342,6 +350,48 @@ public class MultiGridFragment extends Fragment implements BrowseSupportFragment
 
         updateAdapter1();
         updateAdapter2();
+    }
+
+    /**
+     * Grids placed side by side at fixed positions (no horizontal scrolling between them).
+     * The subclass sets their positions (FrameLayout params).
+     */
+    protected boolean isFixedLayout() {
+        return false;
+    }
+
+    private void setupFixedLayout(View root, HorizontalGridView gridDock) {
+        BrowseFrameLayout frame = root.findViewById(R.id.grid_frame);
+        gridDock.setVisibility(View.GONE);
+        frame.addView(mGridViewHolder1.view);
+        frame.addView(mGridViewHolder2.view);
+
+        // Left/right between the grids go to the selected item, not to the nearest one
+        // (the nearest channel would change the opened channel)
+        frame.setOnFocusSearchListener((focused, direction) -> {
+            VerticalGridView grid1 = getBrowseGrid1();
+            VerticalGridView grid2 = getBrowseGrid2();
+            if (grid1 == null || grid2 == null) {
+                return null;
+            }
+            if (direction == View.FOCUS_LEFT && isDescendant(grid2, focused)) {
+                View next = FocusFinder.getInstance().findNextFocus(grid2, focused, direction);
+                return next != null ? next : grid1;
+            }
+            if (direction == View.FOCUS_RIGHT && isDescendant(grid1, focused) && grid2.getChildCount() > 0) {
+                return grid2;
+            }
+            return null;
+        });
+    }
+
+    private static boolean isDescendant(View parent, View view) {
+        for (View v = view; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            if (v == parent) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

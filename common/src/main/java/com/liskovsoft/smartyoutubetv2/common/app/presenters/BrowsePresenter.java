@@ -9,6 +9,7 @@ import androidx.annotation.Nullable;
 
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.locale.LocaleUtility;
 import com.liskovsoft.sharedutils.mylogger.Log;
@@ -38,12 +39,15 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.interfaces.VideoGrou
 import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
 import com.liskovsoft.smartyoutubetv2.common.misc.AppDataSourceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.BrowseProcessorManager;
+import com.liskovsoft.smartyoutubetv2.common.misc.LyricsService;
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.AccountChangeListener;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
+import com.liskovsoft.smartyoutubetv2.common.utils.PerfLog;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -59,6 +63,16 @@ import io.reactivex.disposables.Disposable;
 
 public class BrowsePresenter extends BasePresenter<BrowseView> implements SectionPresenter, VideoGroupPresenter, AccountChangeListener {
     private static final String TAG = BrowsePresenter.class.getSimpleName();
+    private static final int CONTINUE_WATCHING_GROUP_ID = 0x434F4E54;
+    private static final int CONTINUE_WATCHING_MAX_ITEMS = 15;
+    private static final long CONTINUE_HISTORY_TTL_MS = 20_000L;
+    private static final long LOCAL_RECENT_WINDOW_MS = 5 * 60 * 1_000L;
+    private final List<Video> mCachedHistoryItems = new ArrayList<>();
+    private final Map<String, String> mHistoryFeedbackTokens = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Set<String> sLocallyRemovedHistoryIds = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    private static final java.util.Set<String> sLocallyFinishedIds = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    private Disposable mContinueHistoryAction;
+    private long mLastHistoryFetchMs = 0L;
     @SuppressLint("StaticFieldLeak")
     private static BrowsePresenter sInstance;
     private final List<BrowseSection> mSections;
@@ -96,6 +110,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         initSectionMappings();
         updateChannelSorting();
         updatePlaylistsStyle();
+        PlaybackPresenter.instance(getContext());
     }
 
     public static BrowsePresenter instance(Context context) {
@@ -139,6 +154,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     public void onViewResumed() {
         super.onViewResumed();
 
+        if (isHomeSection()) {
+            updateContinueWatchingRow();
+        }
         refreshIfNeeded();
     }
 
@@ -229,6 +247,36 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mGridMapping.put(MediaGroup.TYPE_CHANNEL_UPLOADS, getContentService().getSubscribedChannelsByNewContentObserve());
         mGridMapping.put(MediaGroup.TYPE_NOTIFICATIONS, getNotificationsService().getNotificationItemsObserve());
         mGridMapping.put(MediaGroup.TYPE_MY_VIDEOS, getContentService().getMyVideosObserve());
+    }
+
+    // Google TV menu: the main sections first (in their order), then the others ("Explore"), settings last
+    private static boolean sMainSectionsFirst;
+
+    public static void setMainSectionsFirst(boolean enabled) {
+        sMainSectionsFirst = enabled;
+    }
+
+    public static boolean isMainSection(long id) {
+        return id == MediaGroup.TYPE_HOME || id == MediaGroup.TYPE_SUBSCRIPTIONS || id == MediaGroup.TYPE_HISTORY
+                || id == MediaGroup.TYPE_USER_PLAYLISTS || id == MediaGroup.TYPE_CHANNEL_UPLOADS || id == MediaGroup.TYPE_SHORTS
+                || id == MediaGroup.TYPE_NOTIFICATIONS || id == MediaGroup.TYPE_PLAYBACK_QUEUE || id == MediaGroup.TYPE_MY_VIDEOS || id == MediaGroup.TYPE_MUSIC;
+    }
+
+    private void groupMainSections() {
+        if (!sMainSectionsFirst) {
+            return;
+        }
+
+        List<BrowseSection> main = new ArrayList<>();
+        List<BrowseSection> other = new ArrayList<>();
+        List<BrowseSection> settings = new ArrayList<>();
+        for (BrowseSection section : mSections) {
+            (section.getId() == MediaGroup.TYPE_SETTINGS ? settings : isMainSection(section.getId()) ? main : other).add(section);
+        }
+        mSections.clear();
+        mSections.addAll(main);
+        mSections.addAll(other);
+        mSections.addAll(settings);
     }
 
     private void initPinnedSections() {
@@ -338,6 +386,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void initPinnedData() {
         initPinnedSections();
+        groupMainSections();
         initPinnedCallbacks();
         initPasswordSection();
     }
@@ -427,6 +476,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         mCurrentVideo = item;
+
+        MediaServiceManager.instance().prefetchFormatInfo(item);
     }
 
     @Override
@@ -492,6 +543,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     @Override
     public void onSectionFocused(int sectionId) {
+        PerfLog.sectionMark("onSectionFocused");
         saveSelectedItems(); // save previous state
         mCurrentSection = findSectionById(sectionId);
         mCurrentVideo = null; // fast scroll through the sections (fix empty selected item)
@@ -729,11 +781,16 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
 
-        AtomicInteger groupIndex = new AtomicInteger(-1);
+        boolean hasContinueWatching = section.getId() == MediaGroup.TYPE_HOME && updateContinueWatchingRow(section);
+        if (hasContinueWatching) {
+            getView().showProgressBar(false);
+        }
+        AtomicInteger groupIndex = new AtomicInteger(hasContinueWatching ? 0 : -1);
 
         Disposable updateAction = groups
                 .subscribe(
                         mediaGroups -> {
+                            PerfLog.sectionMark("rows received");
                             getView().showProgressBar(false);
 
                             filterHomeIfNeeded(mediaGroups);
@@ -791,6 +848,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         Disposable updateAction = group
                 .subscribe(
                         mediaGroup -> {
+                            PerfLog.sectionMark("grid received");
                             getView().showProgressBar(false);
 
                             if (getView() == null) {
@@ -803,6 +861,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             appendLocalHistory(videoGroup);
                             getView().updateSection(videoGroup);
                             mBrowseProcessor.process(videoGroup);
+                            PerfLog.sectionMark("grid shown");
 
                             continueGroupIfNeeded(videoGroup);
                         },
@@ -921,6 +980,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void disposeActions() {
         RxHelper.disposeActions(mActions);
+        RxHelper.disposeActions(mContinueHistoryAction);
         Utils.removeCallbacks(mRefreshSection);
         mLastUpdateTimeMs = -1;
         mBrowseProcessor.dispose();
@@ -1139,6 +1199,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     @Override
     public void onAccountChanged(Account account) {
         Log.d(TAG, "On account changed");
+        clearContinueWatchingHistoryCache();
 
         if (getView() == null) {
             return;
@@ -1147,6 +1208,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         initSectionMappings();
         updateChannelSorting();
         updatePlaylistsStyle();
+        PlaybackPresenter.instance(getContext());
         updateSections();
     }
 
@@ -1206,6 +1268,376 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
             Utils.postDelayed(mRefreshSection, 30_000);
         }
+    }
+
+    public String getHistoryFeedbackToken(String videoId) {
+        return videoId != null ? mHistoryFeedbackTokens.get(videoId) : null;
+    }
+
+    public void markRemovedFromHistory(String videoId) {
+        if (videoId == null) {
+            return;
+        }
+        sLocallyRemovedHistoryIds.add(videoId);
+        mHistoryFeedbackTokens.remove(videoId);
+        for (int i = mCachedHistoryItems.size() - 1; i >= 0; i--) {
+            Video v = mCachedHistoryItems.get(i);
+            if (v != null && videoId.equals(v.videoId)) {
+                mCachedHistoryItems.remove(i);
+            }
+        }
+    }
+
+    public static void markLocallyFinished(String videoId) {
+        if (videoId != null) {
+            sLocallyFinishedIds.add(videoId);
+        }
+    }
+
+    public static void clearLocallyFinished(String videoId) {
+        if (videoId != null) {
+            sLocallyFinishedIds.remove(videoId);
+            sLocallyRemovedHistoryIds.remove(videoId);
+        }
+    }
+
+    private void clearContinueWatchingHistoryCache() {
+        RxHelper.disposeActions(mContinueHistoryAction);
+        mContinueHistoryAction = null;
+        mCachedHistoryItems.clear();
+        mHistoryFeedbackTokens.clear();
+        sLocallyRemovedHistoryIds.clear();
+        sLocallyFinishedIds.clear();
+        mLastHistoryFetchMs = 0L;
+    }
+
+    public void updateContinueWatchingRow() {
+        if (getView() == null || !isHomeSection() || mCurrentSection == null) {
+            return;
+        }
+        updateContinueWatchingRow(mCurrentSection);
+    }
+
+    private boolean updateContinueWatchingRow(BrowseSection section) {
+        if (getView() == null || getContext() == null) {
+            return false;
+        }
+
+        boolean signedIn = getSignInService().isSigned();
+        List<Video> continueWatching = signedIn
+                ? buildHistoryContinueWatchingList()
+                : buildLocalContinueWatchingList();
+
+        renderContinueWatchingList(section, continueWatching);
+
+        if (signedIn && (mCachedHistoryItems.isEmpty() || System.currentTimeMillis() - mLastHistoryFetchMs >= CONTINUE_HISTORY_TTL_MS)) {
+            fetchContinueWatchingHistory(section);
+        }
+
+        return !continueWatching.isEmpty();
+    }
+
+    private void renderContinueWatchingList(BrowseSection section, List<Video> continueWatching) {
+        if (getView() == null || getContext() == null) {
+            return;
+        }
+        VideoGroup group = VideoGroup.from(continueWatching, section, 0);
+        group.setTitle(getContext().getString(R.string.continue_watching));
+        group.setId(CONTINUE_WATCHING_GROUP_ID);
+        group.setAction(VideoGroup.ACTION_REPLACE);
+        group.setPosition(0);
+        getView().updateSection(group);
+
+        classifyContinueWatching(continueWatching);
+    }
+
+    private void fetchContinueWatchingHistory(BrowseSection section) {
+        if (getContentService() == null || !getSignInService().isSigned()) {
+            return;
+        }
+        mLastHistoryFetchMs = System.currentTimeMillis();
+        RxHelper.disposeActions(mContinueHistoryAction);
+        mContinueHistoryAction = getContentService().getHistoryObserve()
+                .subscribe(
+                        firstPage -> {
+                            List<Video> collected = new ArrayList<>();
+                            appendHistoryPageVideos(firstPage, collected);
+                            int eligible = countEligibleHistoryVideos(collected);
+                            if (eligible < 8 && firstPage != null && firstPage.getNextPageKey() != null) {
+                                mContinueHistoryAction = getContentService().continueGroupObserve(firstPage)
+                                        .subscribe(
+                                                secondPage -> {
+                                                    appendHistoryPageVideos(secondPage, collected);
+                                                    applyFetchedHistory(section, collected);
+                                                },
+                                                err -> applyFetchedHistory(section, collected)
+                                        );
+                            } else {
+                                applyFetchedHistory(section, collected);
+                            }
+                        },
+                        err -> Log.w(TAG, "Continue watching history fetch error: %s", err.getMessage())
+                );
+    }
+
+    private void appendHistoryPageVideos(MediaGroup page, List<Video> out) {
+        if (page == null || page.getMediaItems() == null) {
+            return;
+        }
+        for (MediaItem item : page.getMediaItems()) {
+            if (item == null || item.getVideoId() == null) {
+                continue;
+            }
+            Video video = Video.from(item);
+            if (item.getFeedbackToken() != null) {
+                mHistoryFeedbackTokens.put(video.videoId, item.getFeedbackToken());
+            }
+            out.add(video);
+        }
+    }
+
+    private void applyFetchedHistory(BrowseSection section, List<Video> fetched) {
+        mCachedHistoryItems.clear();
+        mCachedHistoryItems.addAll(fetched);
+        if (getView() != null && isHomeSection() && mCurrentSection != null) {
+            renderContinueWatchingList(mCurrentSection, buildHistoryContinueWatchingList());
+        }
+    }
+
+    private int countEligibleHistoryVideos(List<Video> items) {
+        VideoStateService stateService = VideoStateService.instance(getContext());
+        int count = 0;
+        for (Video v : items) {
+            if (isEligibleHistoryContinueVideo(v, stateService) != null) {
+                count++;
+                if (count >= CONTINUE_WATCHING_MAX_ITEMS) {
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
+    private List<Video> buildHistoryContinueWatchingList() {
+        List<Video> result = new ArrayList<>();
+        java.util.Set<String> seenIds = new java.util.HashSet<>();
+        VideoStateService stateService = VideoStateService.instance(getContext());
+        long nowMs = System.currentTimeMillis();
+
+        // 1. Prepend very recent local Shield items (< 5 min) so videos just watched on Shield appear instantaneously
+        List<State> states = stateService.getStates();
+        for (int i = states.size() - 1; i >= 0 && result.size() < CONTINUE_WATCHING_MAX_ITEMS; i--) {
+            State state = states.get(i);
+            if (state == null || state.video == null || state.video.videoId == null) {
+                continue;
+            }
+            if (nowMs - state.timestamp > LOCAL_RECENT_WINDOW_MS) {
+                continue;
+            }
+            if (sLocallyRemovedHistoryIds.contains(state.video.videoId) || sLocallyFinishedIds.contains(state.video.videoId)) {
+                continue;
+            }
+            Video candidate = buildLocalContinueVideo(state);
+            if (candidate != null && seenIds.add(candidate.videoId)) {
+                result.add(candidate);
+            }
+        }
+
+        // 2. Append filtered items from the YouTube account Watch History (synced across TV / Phone / PC)
+        for (Video item : mCachedHistoryItems) {
+            if (result.size() >= CONTINUE_WATCHING_MAX_ITEMS) {
+                break;
+            }
+            if (item == null || item.videoId == null || seenIds.contains(item.videoId)) {
+                continue;
+            }
+            Video eligible = isEligibleHistoryContinueVideo(item, stateService);
+            if (eligible != null && seenIds.add(eligible.videoId)) {
+                result.add(eligible);
+            }
+        }
+
+        // 3. Fallback to local Shield list only before the first remote history fetch completes
+        if (mCachedHistoryItems.isEmpty() && result.isEmpty()) {
+            return buildLocalContinueWatchingList();
+        }
+
+        return result;
+    }
+
+    private Video isEligibleHistoryContinueVideo(Video item, VideoStateService stateService) {
+        if (item == null || item.videoId == null || TextUtils.isEmpty(item.getTitle())) {
+            return null;
+        }
+        if (item.isLive || item.isUpcoming || item.isShorts || MusicHelper.isMusic(item)) {
+            return null;
+        }
+        if (sLocallyRemovedHistoryIds.contains(item.videoId)) {
+            return null;
+        }
+
+        State localState = stateService.getByVideoId(item.videoId);
+        if (sLocallyFinishedIds.contains(item.videoId)
+                && (localState == null || com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController
+                        .isConsideredFinished(localState.positionMs, localState.durationMs))) {
+            return null;
+        }
+
+        float finalPercent;
+        if (localState != null && localState.durationMs > 0) {
+            if (!com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController
+                    .isStartedEnoughForContinueWatching(localState.positionMs, localState.durationMs)
+                    || com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController
+                    .isConsideredFinished(localState.positionMs, localState.durationMs)) {
+                return null;
+            }
+            finalPercent = (localState.positionMs * 100f) / localState.durationMs;
+        } else {
+            float pct = item.percentWatched;
+            long durMs = resolveDurationMs(item);
+            long posMs = item.startTimeSeconds > 0
+                    ? item.startTimeSeconds * 1_000L
+                    : (durMs > 0 && pct > 0f ? Math.round((pct / 100.0) * durMs) : 0L);
+
+            if (pct <= 0f && posMs <= 0L) {
+                return null;
+            }
+            if (durMs > 0 && posMs > 0) {
+                if (!com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController
+                        .isStartedEnoughForContinueWatching(posMs, durMs)
+                        || com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController
+                        .isConsideredFinished(posMs, durMs)) {
+                    return null;
+                }
+                finalPercent = pct > 0f ? pct : (posMs * 100f) / durMs;
+            } else {
+                if (pct < 5f || pct >= 90f) {
+                    return null;
+                }
+                finalPercent = pct;
+            }
+        }
+
+        Video copy = item.copy();
+        copy.percentWatched = finalPercent;
+        if (copy.cardImageUrl == null) {
+            copy.cardImageUrl = "https://i.ytimg.com/vi/" + copy.videoId + "/hqdefault.jpg";
+        }
+        return copy;
+    }
+
+    private List<Video> buildLocalContinueWatchingList() {
+        List<Video> continueWatching = new ArrayList<>();
+        List<State> states = VideoStateService.instance(getContext()).getStates();
+
+        for (int i = states.size() - 1; i >= 0 && continueWatching.size() < CONTINUE_WATCHING_MAX_ITEMS; i--) {
+            Video copy = buildLocalContinueVideo(states.get(i));
+            if (copy != null) {
+                continueWatching.add(copy);
+            }
+        }
+        return continueWatching;
+    }
+
+    private Video buildLocalContinueVideo(State state) {
+        if (state == null || state.video == null || state.video.videoId == null) {
+            return null;
+        }
+        if (state.video.isLive || state.video.isUpcoming || state.video.isShorts
+                || MusicHelper.isMusic(state.video)) {
+            return null;
+        }
+        if (!com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController
+                .isStartedEnoughForContinueWatching(state.positionMs, state.durationMs)
+                || com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController
+                .isConsideredFinished(state.positionMs, state.durationMs)) {
+            return null;
+        }
+        float percent = (state.positionMs * 100f) / state.durationMs;
+        Video copy = state.video.copy();
+        copy.percentWatched = percent;
+        if (copy.title == null) {
+            copy.title = state.video.getTitleFull();
+        }
+        if (copy.secondTitle == null) {
+            copy.secondTitle = state.video.getSecondTitleFull();
+        }
+        if (copy.cardImageUrl == null) {
+            copy.cardImageUrl = "https://i.ytimg.com/vi/" + copy.videoId + "/hqdefault.jpg";
+        }
+        if (TextUtils.isEmpty(copy.getTitle())) {
+            return null;
+        }
+        return copy;
+    }
+
+    private static long resolveDurationMs(Video video) {
+        if (video == null) {
+            return 0L;
+        }
+        long dur = video.getDurationMs();
+        if (dur > 0) {
+            return dur;
+        }
+        if (video.badge == null || video.badge.isEmpty()) {
+            return 0L;
+        }
+        String[] parts = video.badge.trim().split(":");
+        if (parts.length < 2 || parts.length > 3) {
+            return 0L;
+        }
+        long totalSec = 0L;
+        for (String p : parts) {
+            try {
+                totalSec = totalSec * 60L + Long.parseLong(p.trim());
+            } catch (NumberFormatException e) {
+                return 0L;
+            }
+        }
+        return totalSec > 0 ? totalSec * 1_000L : 0L;
+    }
+
+    private static final java.util.Set<String> sClassifiedIds = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
+    /**
+     * Items never played since the music detection exists (e.g. cast from a phone): ask YouTube Music once,
+     * drop the music ones from the saved states and refresh the row.
+     */
+    private void classifyContinueWatching(List<Video> items) {
+        List<Video> unknown = new ArrayList<>();
+        for (Video item : items) {
+            if (MusicHelper.getInfo(item) == null && sClassifiedIds.add(item.videoId)) {
+                unknown.add(item);
+            }
+            if (unknown.size() >= 15) {
+                break;
+            }
+        }
+
+        if (unknown.isEmpty()) {
+            return;
+        }
+
+        Context context = getContext();
+        Thread worker = new Thread(() -> {
+            List<String> musicIds = new ArrayList<>();
+            for (Video item : unknown) {
+                com.liskovsoft.youtubeapi.music.YtMusicApi.MusicInfo info = MusicHelper.loadInfo(item);
+                if (info != null && info.isMusic) {
+                    musicIds.add(item.videoId);
+                }
+            }
+            if (!musicIds.isEmpty()) {
+                Utils.postDelayed(() -> {
+                    for (String videoId : musicIds) {
+                        VideoStateService.instance(context).removeByVideoId(videoId);
+                    }
+                    updateContinueWatchingRow();
+                }, 0);
+            }
+        }, "SmartTube-MusicClassifier");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private void appendLocalHistory(VideoGroup videoGroup) {

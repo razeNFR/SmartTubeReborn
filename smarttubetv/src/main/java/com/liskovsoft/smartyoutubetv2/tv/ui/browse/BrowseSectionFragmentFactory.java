@@ -29,6 +29,8 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
     private int mSelectedItemIndex = -1;
     private Video mSelectedItem;
     private Runnable mOnSectionSelected;
+    // Was 100 ms: added to every section switch before the content request
+    private static final int SECTION_SELECTED_DELAY_MS = 16;
 
     public interface OnSectionSelectedListener {
         void onSectionSelected(Row row);
@@ -202,6 +204,7 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
     }
 
     private void runListeners(Row row) {
+        com.liskovsoft.smartyoutubetv2.common.utils.PerfLog.sectionStart(row.getHeaderItem() != null ? row.getHeaderItem().getName() : "?");
         Utils.removeCallbacks(mOnSectionSelected);
 
         // give a chance to clear pending updates
@@ -211,7 +214,8 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
             }
         };
 
-        // Wait till the main fragment changed
-        Utils.postDelayed(mOnSectionSelected, 100);
+        // Wait till the main fragment changed (one frame is enough: the updates that arrive
+        // before the fragment is ready are kept by the fragment, see mPendingUpdates)
+        Utils.postDelayed(mOnSectionSelected, SECTION_SELECTED_DELAY_MS);
     }
 }

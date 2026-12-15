@@ -635,6 +635,7 @@
     <string name="color_scheme_blue">Blue</string>
     <string name="color_scheme_dark_blue">Dark Blue</string>
     <string name="color_scheme_dark_blue_oled">Dark Blue (OLED)</string>
+    <string name="color_scheme_google_tv">Google TV</string>
     <string name="player_speed_per_channel">Per each channel</string>
     <string name="disable_popular_searches">Disable popular search queries</string>
     <string name="multi_profiles">Use separate settings per each account</string>
@@ -715,6 +716,8 @@
     <string name="card_preview_muted">Video without sound</string>
     <string name="card_preview_full">Video with sound</string>
     <string name="card_preview">Card preview</string>
+    <string name="card_preview_hero_full">Preview in the header, with sound</string>
+    <string name="card_preview_hero_muted">Preview in the header, without sound</string>
     <string name="card_unlocalized_titles">Unlocalized video titles</string>
     <string name="dont_resize_video_to_fit_dialog">Don\'t resize video to fit dialog</string>
     <string name="typing_corrections">Disable auto-correction while typing text</string>
@@ -748,6 +751,23 @@
     <string name="enable_conscrypt_desc">Improves HTTPS, TLS, and VPN compatibility on some devices, but may occasionally cause playback issues or slower network performance</string>
     <string name="network_settings">Network settings</string>
     <string name="comments_disabled">Comments are disabled for this video</string>
+    <string name="accent_color">Accent color</string>
+    <string name="accent_reborn_red">Reborn Red (Phoenix)</string>
+    <string name="accent_celestial_blue">Celestial Blue</string>
+    <string name="accent_solar_amber">Solar Amber</string>
+    <string name="accent_emerald_green">Emerald Green</string>
+    <string name="accent_neon_purple">Neon Purple</string>
+    <string name="accent_coral_pink">Coral Pink</string>
+    <string name="accent_pure_white">Pure White</string>
+    <string name="continue_watching">Continue watching</string>
+    <string name="clear_watch_progress">Clear watch progress</string>
+    <string name="watch_progress_cleared">Watch progress cleared</string>
+    <string name="clear_watch_progress_week">Clean Continue watching (&gt; 7 days)</string>
+    <string name="watch_progress_week_cleared">%d video(s) older than 7 days removed</string>
+    <string name="watch_progress_week_empty">No videos older than 7 days to clean</string>
+    <string name="restart_app_prompt">Restart the app now to apply changes?</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
     <plurals name="hours">
         <item quantity="one">%s hour</item>
         <item quantity="other">%s hours</item>
@@ -756,4 +776,5 @@
         <item quantity="one">%s second</item>
         <item quantity="other">%s seconds</item>
     </plurals>
+    <string name="music_mini_player_setting">YouTube Music mini-player</string>
 </resources>

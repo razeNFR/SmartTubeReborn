@@ -20,6 +20,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerC
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase.OnDataChange;
+import com.liskovsoft.smartyoutubetv2.common.misc.DialDiscoveryServer;
 import com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
@@ -29,7 +30,7 @@ import java.util.Locale;
 
 public class RemoteController extends BasePlayerController implements OnDataChange {
     private static final String TAG = RemoteController.class.getSimpleName();
-    private static final long APP_INIT_DELAY_MS = 10_000;
+    private static final long APP_INIT_DELAY_MS = 1_500;
     private final Runnable mStartListeningInt = this::startListeningInt;
     private final RemoteControlService mRemoteControlService;
     private final RemoteControlData mRemoteControlData;
@@ -51,7 +52,114 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         mRemoteControlData = RemoteControlData.instance(context);
         mRemoteControlData.setOnChange(this);
         tryListening();
+        registerForegroundTracker(context);
     }
+
+    // region Cast only while the app is in the foreground
+
+    private static final long BACKGROUND_DELAY_MS = 2_000;
+    private static boolean sTrackerRegistered;
+    private int mStartedActivities;
+    private boolean mInBackground;
+    private final Runnable mOnAppBackground = this::onAppBackground;
+
+    /**
+     * Home screen or another app: leave the lounge (the phone disconnects) and stop announcing the TV on the network.
+     * Back in the app: announce again (the phone reconnects by itself).
+     */
+    private void registerForegroundTracker(Context context) {
+        if (sTrackerRegistered || context == null || !(context.getApplicationContext() instanceof android.app.Application)) {
+            return;
+        }
+        sTrackerRegistered = true;
+        ((android.app.Application) context.getApplicationContext()).registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityStarted(android.app.Activity activity) {
+                mStartedActivities++;
+                Utils.removeCallbacks(mOnAppBackground);
+                DialDiscoveryServer.setAppVisible(true);
+                if (mInBackground) {
+                    mInBackground = false;
+                    Log.d(TAG, "App in the foreground: the TV is available again");
+                    tryListening();
+                }
+            }
+
+            @Override
+            public void onActivityStopped(android.app.Activity activity) {
+                mStartedActivities = Math.max(0, mStartedActivities - 1);
+                if (mStartedActivities == 0) {
+                    // Switching between the app screens stops one before starting the other: wait a bit
+                    Utils.postDelayed(mOnAppBackground, BACKGROUND_DELAY_MS);
+                }
+            }
+
+            @Override
+            public void onActivityCreated(android.app.Activity activity, android.os.Bundle savedInstanceState) {
+            }
+
+            @Override
+            public void onActivityResumed(android.app.Activity activity) {
+                Utils.removeCallbacks(mOnAppBackground);
+                DialDiscoveryServer.setAppVisible(true);
+            }
+
+            @Override
+            public void onActivityPaused(android.app.Activity activity) {
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(android.app.Activity activity, android.os.Bundle outState) {
+            }
+
+            @Override
+            public void onActivityDestroyed(android.app.Activity activity) {
+            }
+        });
+    }
+
+    private void onAppBackground() {
+        if (mStartedActivities > 0 || mInBackground || isProcessVisible()) {
+            return;
+        }
+        mInBackground = true;
+        Log.d(TAG, "App in the background: the TV is unavailable");
+        mConnected = false;
+        // Announce "stopped" via DIAL and close the BrowserChannel session cleanly (Cobalt style),
+        // without sending loungeScreenDisconnected so phones can auto-reattach when SmartTube returns to foreground.
+        DialDiscoveryServer.setAppVisible(false);
+        RxHelper.disposeActions(mListeningAction, mPostStartPlayAction, mPostStateAction, mPostVolumeAction);
+        Utils.removeCallbacks(mStartListeningInt);
+        RxHelper.runAsync(() -> com.liskovsoft.youtubeapi.lounge.LoungeService.instance().closeSession());
+    }
+
+    /**
+     * Called when a phone initiates a DIAL cast (POST /apps/YouTube) while SmartTube is in the background.
+     * Wakes the TV app to the foreground and opens the Lounge listener immediately, just like official YouTube TV.
+     */
+    public void onDialLaunch() {
+        Utils.removeCallbacks(mOnAppBackground);
+        mInBackground = false;
+        DialDiscoveryServer.setAppVisible(true);
+        if (getContext() != null) {
+            Utils.turnScreenOn(getContext());
+            com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager.instance(getContext()).moveAppToForeground();
+        }
+        Utils.removeCallbacks(mStartListeningInt);
+        startListeningInt();
+    }
+
+    /**
+     * Android's own view (the screen counter may have started late)
+     */
+    private static boolean isProcessVisible() {
+        android.app.ActivityManager.RunningAppProcessInfo info = new android.app.ActivityManager.RunningAppProcessInfo();
+        android.app.ActivityManager.getMyMemoryState(info);
+        // FOREGROUND only: a foreground service (background playback) must not count as "in the app"
+        return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+    }
+
+    // endregion
 
     @Override
     public void onDataChange() {
@@ -61,8 +169,13 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     @Override
     public void onNewVideo(Video item) {
         if (item != null) {
-            Log.d(TAG, "Open video. Is remote connected: %s", mConnected);
-            item.isRemote = mConnected;
+            Log.d(TAG, "Open video. Is remote connected: %s, isRemote=%s", mConnected, item.isRemote);
+            // Only mark as remote when the video was actually cast from a phone (already flagged
+            // by TYPE_OPEN_VIDEO / TYPE_SUBTITLES / TYPE_UPDATE_PLAYLIST) or continues a Cast playlist;
+            // never stamp locally opened TV videos just because a phone is passively attached on Wi-Fi.
+            if (item.remotePlaylistId != null) {
+                item.isRemote = mConnected;
+            }
         }
     }
 
@@ -87,9 +200,12 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             mNewVideoPositionMs = 0;
         }
 
+        DialDiscoveryServer.setAppVisible(true);
         postStartPlaying(item, getPlayer().getPlayWhenReady() ? RemoteControlService.STATE_PLAYING : RemoteControlService.STATE_PAUSED);
         if (mConnected) {
             mRemoteControlData.setLastVideo(item);
+        } else {
+            DialDiscoveryServer.notifyPlaybackActive();
         }
     }
 
@@ -132,16 +248,14 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
     @Override
     public void onEngineReleased() {
-        // The IDLE state just hangs phone's current video (spinning circle)
-        postPlayState(RemoteControlService.STATE_PAUSED);
-        // Below doesn't work on Vanced
-        //postStartPlaying(null);
+        // Tell connected phones playback stopped cleanly (empty nowPlaying = idle) so they detach the player bar
+        postStartPlaying(null, RemoteControlService.STATE_IDLE);
     }
 
     @Override
     public void onFinish() {
-        // User action detected. Hide remote playlist.
-        mConnected = false;
+        // Closing the local player does not disconnect an attached mobile Cast remote;
+        // mConnected is cleared only on TYPE_DISCONNECTED / TYPE_STOP / onAppBackground.
     }
 
     private void postStartPlaying(@Nullable Video item, int state) {
@@ -226,6 +340,9 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     }
 
     private void tryListening() {
+        if (mInBackground) {
+            return; // the app isn't in the foreground: no cast
+        }
         if (mRemoteControlData.isDeviceLinkEnabled()) {
             startListening();
         } else {
@@ -246,6 +363,9 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             return;
         }
 
+        if (getContext() != null) {
+            DialDiscoveryServer.instance(getContext()).start();
+        }
         mListeningAction = mRemoteControlService.getCommandObserve()
                 .subscribe(
                         this::processCommand,
@@ -266,6 +386,9 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     private void stopListening() {
         RxHelper.disposeActions(mListeningAction, mPostStartPlayAction, mPostStateAction, mPostVolumeAction);
         unregisterVolumeObserver();
+        if (getContext() != null) {
+            DialDiscoveryServer.instance(getContext()).stop();
+        }
         Utils.removeCallbacks(mStartListeningInt);
     }
 
@@ -287,6 +410,13 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
         switch (command.getType()) {
             case Command.TYPE_OPEN_VIDEO:
+                if (command.getVideoId() == null || command.getVideoId().isEmpty()) {
+                    // Nothing to open: the phone only wants to attach to the current playback
+                    if (hasRealPlayer() && getVideo() != null) {
+                        postStartPlaying(getVideo(), getPlayer().getPlayWhenReady() ? RemoteControlService.STATE_PLAYING : RemoteControlService.STATE_PAUSED);
+                    }
+                    break;
+                }
                 if (getPlayer() != null) {
                     getPlayer().showOverlay(false);
                 }
@@ -299,21 +429,20 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 openNewVideo(newVideo);
                 break;
             case Command.TYPE_SUBTITLES:
-                if (getPlayer() != null) {
-                    getPlayer().showOverlay(false);
+                // Routine subtitle sync from phone (e.g. fired after every nowPlaying):
+                // NEVER reopen/relaunch a video or steal focus on BACK/Skip! Only apply to the
+                // currently playing video when the player is already active in the foreground.
+                if (getPlayer() == null || getVideo() == null || !getViewManager().isPlayerInForeground()) {
+                    break;
                 }
-                movePlayerToForeground();
-                Video subsVideo = Video.from(command.getVideoId());
-                if (Helpers.equals(getVideo(), subsVideo)) {
-                    subsVideo = getVideo();
+                if (command.getVideoId() != null && !command.getVideoId().isEmpty()
+                        && !Helpers.equals(getVideo().videoId, command.getVideoId())) {
+                    Log.d(TAG, "Ignoring stale setSubtitlesTrack for %s (current=%s)", command.getVideoId(), getVideo().videoId);
+                    break;
                 }
-                subsVideo.remotePlaylistId = command.getPlaylistId();
-                subsVideo.playlistIndex = command.getPlaylistIndex();
-                subsVideo.isRemote = true;
-                mNewVideoPositionMs = command.getCurrentTimeMs();
 
                 String langCode = command.getSubLanguageCode();
-                if (langCode != null && !langCode.trim().isEmpty() && getPlayer() != null) {
+                if (langCode != null && !langCode.trim().isEmpty()) {
                     List<FormatItem> subs = getPlayer().getSubtitleFormats();
                     if (subs != null) {
                         FormatItem selected = null;
@@ -332,14 +461,11 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                     }
                     getPlayer().showSubtitles(true);
                     getPlayer().setButtonState(R.id.lb_control_closed_captioning, PlayerUI.BUTTON_ON);
-                    //getMainController().onButtonClicked(R.id.lb_control_closed_captioning, PlayerUI.BUTTON_OFF);
-                 } else if (getPlayer() != null) {
+                } else {
                     getPlayer().showSubtitles(false);
                     getPlayer().setButtonState(R.id.lb_control_closed_captioning, PlayerUI.BUTTON_OFF);
-                    //getMainController().onButtonClicked(R.id.lb_control_closed_captioning, PlayerUI.BUTTON_ON);
-                 }
-                 openNewVideo(subsVideo);
-                 break;
+                }
+                break;
             case Command.TYPE_UPDATE_PLAYLIST:
                 if (getPlayer() != null && mConnected) {
                     Video video = getVideo();
@@ -402,11 +528,9 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 }
                 break;
             case Command.TYPE_GET_STATE:
-                if (getPlayer() != null) {
-                    getViewManager().moveAppToForeground();
-                    postStartPlaying(getVideo(), getPlayer().isPlaying() ? RemoteControlService.STATE_PLAYING : RemoteControlService.STATE_PAUSED);
-                } else {
-                    postStartPlaying(null, RemoteControlService.STATE_PAUSED);
+                // Refresh with exact live player state without stealing the screen (passive attach).
+                if (hasRealPlayer() && getVideo() != null) {
+                    postStartPlaying(getVideo(), getPlayer().getPlayWhenReady() ? RemoteControlService.STATE_PLAYING : RemoteControlService.STATE_PAUSED);
                 }
                 break;
             case Command.TYPE_VOLUME:
@@ -426,7 +550,8 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 }
                 break;
             case Command.TYPE_STOP:
-                // Close player
+                // Notify phone immediately that TV is idle, then close player
+                postStartPlaying(null, RemoteControlService.STATE_IDLE);
                 if (getPlayer() != null) {
                     getPlayer().finish();
                 }
@@ -448,6 +573,9 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 //}
                 registerVolumeObserver();
                 mRemoteControlData.setConnectedBefore(true);
+                if (hasRealPlayer() && getVideo() != null) {
+                    postStartPlaying(getVideo(), getPlayer().getPlayWhenReady() ? RemoteControlService.STATE_PLAYING : RemoteControlService.STATE_PAUSED);
+                }
                 break;
             case Command.TYPE_DISCONNECTED:
                 // NOTE: there are possible false calls when mobile client unloaded from the memory.
@@ -524,7 +652,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 getPlayer().setPositionMs(mNewVideoPositionMs);
                 mNewVideoPositionMs = 0;
             }
-            postStartPlaying(getVideo(), getPlayer().isPlaying() ? RemoteControlService.STATE_PLAYING : RemoteControlService.STATE_PAUSED);
+            postStartPlaying(getVideo(), getPlayer().getPlayWhenReady() ? RemoteControlService.STATE_PLAYING : RemoteControlService.STATE_PAUSED);
         } else if (newVideo != null) {
             newVideo.isRemote = true;
             getPlaybackPresenter().openVideo(newVideo);
@@ -569,7 +697,14 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         return mConnected || mRemoteControlData.isConnectedBefore();
     }
 
+    /**
+     * Fullscreen player only. The embed player (card/hero preview) isn't a real playback.
+     */
+    private boolean hasRealPlayer() {
+        return getPlayer() != null && !getPlayer().isEmbed();
+    }
+
     private boolean isRemoteDisabled() {
-        return !mRemoteControlData.isDeviceLinkEnabled() || !isConnectedBefore() || isEmbedPlayer();
+        return !mRemoteControlData.isDeviceLinkEnabled() || isEmbedPlayer();
     }
 }

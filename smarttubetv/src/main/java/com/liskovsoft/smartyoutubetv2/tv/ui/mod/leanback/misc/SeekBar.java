@@ -31,6 +31,7 @@ import android.view.View;
 import androidx.annotation.RestrictTo;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.leanback.R;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
 
 import java.util.ArrayList;
@@ -102,7 +103,28 @@ public final class SeekBar extends View {
                 R.dimen.lb_playback_transport_progressbar_active_bar_height);
         mActiveRadius = context.getResources().getDimensionPixelSize(
                 R.dimen.lb_playback_transport_progressbar_active_radius);
+
+        // Cinema modern seek bar: sleek 4dp track at rest, thickens to 7dp with crisp glowing playhead dot when focused
+        mIsModern = ModernCardStyle.isEnabled(context);
+        if (mIsModern) {
+            float density = context.getResources().getDisplayMetrics().density;
+            mBarHeight = Math.max(4, Math.round(4f * density));
+            mActiveBarHeight = Math.max(7, Math.round(7f * density));
+            mActiveRadius = Math.max(7, Math.round(7f * density));
+            mBackgroundPaint.setColor(Color.argb(0x38, 0xFF, 0xFF, 0xFF));
+            mKnobHaloPaint.setColor(0x38FFFFFF);
+        }
     }
+
+    private final boolean mIsModern;
+
+    /**
+     * Google TV: x of the current position (the seek preview is centered on it)
+     */
+    public float getProgressX() {
+        return mProgressRect.right;
+    }
+
 
     /**
      * Set radius in pixels for thumb when SeekBar is focused.
@@ -145,6 +167,11 @@ public final class SeekBar extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (mIsModern) {
+            drawModern(canvas);
+            return;
+        }
+
         final int radius = isFocused() ? mActiveRadius : mBarHeight / 2;
         canvas.drawRoundRect(mBackgroundRect, radius, radius, mBackgroundPaint);
         if (mSecondProgressRect.right > mSecondProgressRect.left) {
@@ -156,7 +183,73 @@ public final class SeekBar extends View {
             canvas.drawRoundRect(rectangle.rect, radius, radius, rectangle.paint);
         }
 
-        canvas.drawCircle(mKnobx, getHeight() / 2, radius, mKnobPaint);
+        if (!mIsModern) {
+            canvas.drawCircle(mKnobx, getHeight() / 2, radius, mKnobPaint);
+        }
+    }
+
+    private final RectF mModernRect = new RectF();
+    private final RectF mSegmentGapRect = new RectF();
+    private final android.graphics.Path mTrackClipPath = new android.graphics.Path();
+    private final Paint mSegmentGapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mKnobHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private List<SeekBarSegment> mRawSegments;
+
+    /**
+     * Cinema modern seek bar: rounded track, buffer and watched progress with SponsorBlock capsules
+     * and a crisp pure-white glowing playhead dot when focused (subtle micro-dot at rest).
+     */
+    private void drawModern(Canvas canvas) {
+        float radius = mBackgroundRect.height() / 2f;
+        canvas.drawRoundRect(mBackgroundRect, radius, radius, mBackgroundPaint);
+
+        float buffer = Math.max(mSecondProgressRect.right, mProgressRect.right);
+        if (buffer > mBackgroundRect.left) {
+            mModernRect.set(mBackgroundRect.left, mBackgroundRect.top, Math.min(buffer, mBackgroundRect.right), mBackgroundRect.bottom);
+            canvas.drawRoundRect(mModernRect, radius, radius, mSecondProgressPaint);
+        }
+
+        if (mProgressRect.right > mBackgroundRect.left) {
+            mModernRect.set(mBackgroundRect.left, mBackgroundRect.top, Math.min(mProgressRect.right, mBackgroundRect.right), mBackgroundRect.bottom);
+            canvas.drawRoundRect(mModernRect, radius, radius, mProgressPaint);
+        }
+
+        if (!mSeekBarRectangles.isEmpty() && mBackgroundRect.width() > 0) {
+            int saveCount = canvas.save();
+            mTrackClipPath.reset();
+            mTrackClipPath.addRoundRect(mBackgroundRect, radius, radius, android.graphics.Path.Direction.CW);
+            if (android.os.Build.VERSION.SDK_INT >= 18) {
+                canvas.clipPath(mTrackClipPath);
+            }
+
+            float density = getResources().getDisplayMetrics().density;
+            float gap = Math.max(1.5f, 1.5f * density);
+            mSegmentGapPaint.setColor(0xCC0A0C12);
+
+            for (SeekBarRectangle rectangle : mSeekBarRectangles) {
+                mSegmentGapRect.set(
+                        Math.max(mBackgroundRect.left, rectangle.rect.left - gap),
+                        mBackgroundRect.top,
+                        Math.min(mBackgroundRect.right, rectangle.rect.right + gap),
+                        mBackgroundRect.bottom);
+                canvas.drawRoundRect(mSegmentGapRect, radius, radius, mSegmentGapPaint);
+                canvas.drawRoundRect(rectangle.rect, radius, radius, rectangle.paint);
+            }
+            canvas.restoreToCount(saveCount);
+        }
+
+        // Playhead dot: prominent white dot + soft halo when focused, crisp minimal dot when unfocused
+        if (mMax > 0 && mBackgroundRect.width() > 0) {
+            float density = getResources().getDisplayMetrics().density;
+            float cy = mBackgroundRect.centerY();
+            float cx = Math.max(mBackgroundRect.left, Math.min(mProgressRect.right, mBackgroundRect.right));
+            if (isFocused()) {
+                canvas.drawCircle(cx, cy, 9.5f * density, mKnobHaloPaint);
+                canvas.drawCircle(cx, cy, 6.0f * density, mKnobPaint);
+            } else if (mProgressRect.right > mBackgroundRect.left + density) {
+                canvas.drawCircle(cx, cy, 3.0f * density, mKnobPaint);
+            }
+        }
     }
 
     /**
@@ -225,7 +318,8 @@ public final class SeekBar extends View {
      * Set color for second progress which is usually for buffering indication.
      */
     public void setSecondaryProgressColor(int color) {
-        mSecondProgressPaint.setColor(color);
+        // Google TV: the buffer is a lighter track (not the theme color)
+        mSecondProgressPaint.setColor(mIsModern ? Color.argb(0x66, 0xFF, 0xFF, 0xFF) : color);
     }
 
     /**
@@ -257,8 +351,12 @@ public final class SeekBar extends View {
 
         mKnobx = radius + (int) progressPixels;
 
-        for (SeekBarRectangle seekBarRectangle : mSeekBarRectangles) {
-            seekBarRectangle.rect.set(seekBarRectangle.rect.left, verticalPadding, seekBarRectangle.rect.right, height - verticalPadding);
+        if (mRawSegments != null) {
+            rebuildSegments(verticalPadding, height - verticalPadding);
+        } else {
+            for (SeekBarRectangle seekBarRectangle : mSeekBarRectangles) {
+                seekBarRectangle.rect.set(seekBarRectangle.rect.left, verticalPadding, seekBarRectangle.rect.right, height - verticalPadding);
+            }
         }
 
         invalidate();
@@ -287,50 +385,97 @@ public final class SeekBar extends View {
     }
 
     public void setSegments(List<SeekBarSegment> segments) {
+        mRawSegments = segments;
         calculateSegments(segments);
     }
 
     private void calculateSegments(List<SeekBarSegment> segments) {
         if (segments == null) {
             mSeekBarRectangles.clear();
-            //invalidate();
+            invalidate();
             return;
         }
 
         final int barHeight = isFocused() ? mActiveBarHeight : mBarHeight;
-
-        final int width = getWidth();
         final int height = getHeight();
         final int verticalPadding = (height - barHeight) / 2;
+        rebuildSegments(verticalPadding, height - verticalPadding);
+        invalidate();
+    }
 
-        //final int radius = isFocused() ? mActiveRadius : mBarHeight / 2;
-        //final int progressWidth = width - radius * 2;
+    private void rebuildSegments(int top, int bottom) {
+        mSeekBarRectangles.clear();
+        if (mRawSegments == null || getWidth() <= 0) {
+            return;
+        }
 
-        for (SeekBarSegment segment : segments) {
-            if (segment.endProgress < 0 || segment.startProgress < 0 || segment.startProgress >= 1) {
+        float trackLeft = mBackgroundRect.left > 0 ? mBackgroundRect.left : mBarHeight / 2f;
+        float trackRight = mBackgroundRect.right > trackLeft ? mBackgroundRect.right : getWidth() - mBarHeight / 2f;
+        float trackWidth = trackRight - trackLeft;
+        if (trackWidth <= 0) {
+            return;
+        }
+
+        for (SeekBarSegment segment : mRawSegments) {
+            if (segment == null || segment.endProgress < 0 || segment.startProgress < 0 || segment.startProgress >= 1) {
                 continue;
             }
 
-            if (segment.endProgress > 1) {
-                segment.endProgress = 1;
-            }
+            float endProgress = Math.min(segment.endProgress, 1f);
+            float leftPixels = trackLeft + segment.startProgress * trackWidth;
+            float rightPixels = trackLeft + endProgress * trackWidth;
 
-            float rightPixels = segment.endProgress * width;
-            float leftPixels = segment.startProgress * width;
-
-            // Bookmark segment (1px width) fix
-            float bookmarkWidth = mBarHeight / 2f;
-            if (rightPixels - leftPixels < bookmarkWidth) {
-                rightPixels += bookmarkWidth;
+            // Bookmark or chapter tick minimum width
+            float minWidth = mIsModern ? Math.max(4f, mBarHeight * 0.85f) : mBarHeight / 2f;
+            if (rightPixels - leftPixels < minWidth) {
+                rightPixels = Math.min(trackRight, leftPixels + minWidth);
             }
 
             SeekBarRectangle rect = new SeekBarRectangle();
-            rect.rect.set(leftPixels, verticalPadding, rightPixels, height - verticalPadding);
-            rect.paint.setColor(segment.color);
+            rect.rect.set(leftPixels, top, rightPixels, bottom);
+            rect.paint.setColor(mIsModern ? modernizeSegmentColor(segment.color) : segment.color);
             mSeekBarRectangles.add(rect);
         }
+    }
 
-        //invalidate();
+    /**
+     * Replaces harsh neon VGA SponsorBlock colors (#00FF00, #00FFFF, #FFFF00, #FF00FF) with
+     * a cohesive, modern SmartTube Reborn palette.
+     */
+    private static int modernizeSegmentColor(int color) {
+        int r = Color.red(color);
+        int g = Color.green(color);
+        int b = Color.blue(color);
+
+        // Chapter tick (black)
+        if (r < 30 && g < 30 && b < 30) {
+            return 0xD90B0D13;
+        }
+        // Sponsor (pure green #00FF00 / #00D400) -> Soft Emerald #34D399
+        if (r < 80 && g > 170 && b < 110) {
+            return 0xEB34D399;
+        }
+        // Intro / Intermission (cyan #00FFFF) -> Soft Sky Cyan #38BDF8
+        if (r < 80 && g > 170 && b > 170) {
+            return 0xEB38BDF8;
+        }
+        // Self-promo (yellow #FFFF00) -> Warm Amber #FBBF24
+        if (r > 190 && g > 180 && b < 90) {
+            return 0xEBFBBF24;
+        }
+        // Interaction reminder / Filler (magenta/purple #FF00FF / #CC00FF) -> Soft Rose/Pink #F472B6
+        if (r > 160 && g < 100 && b > 160) {
+            return 0xEBF472B6;
+        }
+        // Outro / Credits (blue #0000FF / #0202ED) -> Soft Indigo #818CF8
+        if (r < 80 && g < 100 && b > 170) {
+            return 0xEB818CF8;
+        }
+        // Preview / Offtopic (orange/red) -> Coral #FB7185
+        if (r > 190 && g < 140 && b < 100) {
+            return 0xEBFB7185;
+        }
+        return Color.argb(0xEB, r, g, b);
     }
 
     // Touch interceptor

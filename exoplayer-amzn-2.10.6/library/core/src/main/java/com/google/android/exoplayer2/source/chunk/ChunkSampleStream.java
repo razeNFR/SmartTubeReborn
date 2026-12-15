@@ -58,6 +58,7 @@ public class ChunkSampleStream<T extends ChunkSource> implements SampleStream, S
 
   private static final String TAG = "ChunkSampleStream";
 
+
   public final int primaryTrackType;
 
   private final int[] embeddedTrackTypes;
@@ -194,7 +195,7 @@ public class ChunkSampleStream<T extends ChunkSource> implements SampleStream, S
       return;
     }
     int oldFirstSampleIndex = primarySampleQueue.getFirstIndex();
-    primarySampleQueue.discardTo(positionUs, toKeyframe, true);
+    primarySampleQueue.discardTo(positionUs, true, true);
     int newFirstSampleIndex = primarySampleQueue.getFirstIndex();
     if (newFirstSampleIndex > oldFirstSampleIndex) {
       long discardToUs = primarySampleQueue.getFirstTimestampUs();
@@ -300,22 +301,31 @@ public class ChunkSampleStream<T extends ChunkSource> implements SampleStream, S
     }
 
     // See if we can seek inside the primary sample queue.
-    boolean seekInsideBuffer;
+    boolean seekInsideBuffer = false;
     primarySampleQueue.rewind();
-    if (seekToMediaChunk != null) {
+    if (seekToMediaChunk != null && seekToMediaChunk.getFirstSampleIndex(0) < primarySampleQueue.getWriteIndex()) {
       // When seeking to the start of a chunk we use the index of the first sample in the chunk
       // rather than the seek position. This ensures we seek to the keyframe at the start of the
       // chunk even if the sample timestamps are slightly offset from the chunk start times.
       seekInsideBuffer =
           primarySampleQueue.setReadPosition(seekToMediaChunk.getFirstSampleIndex(0));
       decodeOnlyUntilPositionUs = 0;
-    } else {
+    }
+    if (!seekInsideBuffer) {
+      long nextLoadPositionUs = getNextLoadPositionUs();
       seekInsideBuffer =
           primarySampleQueue.advanceTo(
                   positionUs,
                   /* toKeyframe= */ true,
-                  /* allowTimeBeyondBuffer= */ positionUs < getNextLoadPositionUs())
+                  /* allowTimeBeyondBuffer= */ positionUs < nextLoadPositionUs)
               != SampleQueue.ADVANCE_FAILED;
+      if (!seekInsideBuffer
+          && primarySampleQueue.hasNextSample()
+          && positionUs < nextLoadPositionUs
+          && positionUs >= primarySampleQueue.getFirstTimestampUs() - 1_000_000L) {
+        primarySampleQueue.rewind();
+        seekInsideBuffer = true;
+      }
       decodeOnlyUntilPositionUs = lastSeekPositionUs;
     }
 
@@ -562,7 +572,7 @@ public class ChunkSampleStream<T extends ChunkSource> implements SampleStream, S
       loadPositionUs = pendingResetPositionUs;
     } else {
       chunkQueue = readOnlyMediaChunks;
-      loadPositionUs = getLastMediaChunk().endTimeUs;
+      loadPositionUs = getNextLoadPositionUs();
     }
     chunkSource.getNextChunk(positionUs, loadPositionUs, chunkQueue, nextChunkHolder);
     boolean endOfStream = nextChunkHolder.endOfStream;
@@ -611,7 +621,15 @@ public class ChunkSampleStream<T extends ChunkSource> implements SampleStream, S
     if (isPendingReset()) {
       return pendingResetPositionUs;
     } else {
-      return loadingFinished ? C.TIME_END_OF_SOURCE : getLastMediaChunk().endTimeUs;
+      if (loadingFinished) {
+        return C.TIME_END_OF_SOURCE;
+      }
+      long chunkEndTimeUs = mediaChunks.isEmpty() ? C.TIME_UNSET : getLastMediaChunk().endTimeUs;
+      long largestQueuedUs = primarySampleQueue.getLargestQueuedTimestampUs();
+      if (chunkEndTimeUs == C.TIME_UNSET) {
+        return largestQueuedUs != Long.MIN_VALUE ? largestQueuedUs : lastSeekPositionUs;
+      }
+      return Math.max(chunkEndTimeUs, largestQueuedUs);
     }
   }
 

@@ -29,6 +29,7 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
             "UGOOS (UGOOS)",
             "55UC30G (ctl_iptv_mrvl)" // Kivi 55uc30g
     };
+    private final Context mContext;
     private final PlayerData mPlayerData;
     private final PlayerTweaksData mPlayerTweaksData;
     // 2.12, 2.13
@@ -38,6 +39,7 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
     public CustomOverridesRenderersFactory(Context activity) {
         super(activity);
 
+        mContext = activity != null ? activity.getApplicationContext() : null;
         mPlayerData = PlayerData.instance(activity);
         mPlayerTweaksData = PlayerTweaksData.instance(activity);
 
@@ -116,6 +118,11 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
     //
     //    replaceVideoRenderer(out, videoRenderer);
     //}
+
+    @Override
+    protected AudioProcessor[] buildAudioProcessors() {
+        return new AudioProcessor[] { new MusicAudioProcessor(mContext) };
+    }
 
     // 2.10, 2.11
     @Override

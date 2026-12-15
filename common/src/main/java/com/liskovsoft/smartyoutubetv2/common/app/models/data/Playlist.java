@@ -10,8 +10,8 @@ import java.util.List;
  * Manages a playlist of videos.
  */
 public class Playlist {
-    private static final int LOW_RAM_PLAYLIST_MAX_SIZE = 50;
-    private static final int HIGH_RAM_PLAYLIST_MAX_SIZE = 300;
+    private static final int LOW_RAM_PLAYLIST_MAX_SIZE = 100;
+    private static final int HIGH_RAM_PLAYLIST_MAX_SIZE = 1000;
     private final int mPlaylistMaxSize;
     private final List<Video> mPlaylist;
     private final List<Video> mSyncedItems;
@@ -109,6 +109,39 @@ public class Playlist {
         // In this case remove all next items.
         trimPlaylist();
         stripPrevItem();
+    }
+
+    public boolean moveUp(Video video) {
+        if (Video.isEmpty(video)) {
+            return false;
+        }
+        int idx = mPlaylist.indexOf(video);
+        int minIdx = mCurrentIndex >= 0 ? mCurrentIndex + 1 : 0;
+        if (idx > minIdx) {
+            Collections.swap(mPlaylist, idx, idx - 1);
+            return true;
+        }
+        return false;
+    }
+
+    public boolean moveDown(Video video) {
+        if (Video.isEmpty(video)) {
+            return false;
+        }
+        int idx = mPlaylist.indexOf(video);
+        int minIdx = mCurrentIndex >= 0 ? mCurrentIndex + 1 : 0;
+        if (idx >= minIdx && idx < mPlaylist.size() - 1) {
+            Collections.swap(mPlaylist, idx, idx + 1);
+            return true;
+        }
+        return false;
+    }
+
+    public void shuffleAfterCurrent() {
+        int fromIndex = mCurrentIndex >= 0 ? mCurrentIndex + 1 : 0;
+        if (fromIndex < mPlaylist.size() - 1) {
+            Collections.shuffle(mPlaylist.subList(fromIndex, mPlaylist.size()));
+        }
     }
 
     public void remove(Video video) {

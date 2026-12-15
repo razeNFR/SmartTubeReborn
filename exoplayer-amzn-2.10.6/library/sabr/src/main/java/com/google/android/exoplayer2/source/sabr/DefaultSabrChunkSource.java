@@ -29,8 +29,6 @@ import com.google.android.exoplayer2.source.sabr.manifest.SabrManifest;
 import com.google.android.exoplayer2.source.sabr.parser.adapter.SabrFragmentedMp4Adapter;
 import com.google.android.exoplayer2.source.sabr.parser.adapter.SabrMatroskaAdapter;
 import com.google.android.exoplayer2.source.sabr.parser.SabrStream;
-import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrReloadPlayerError;
-import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrBackoffError;
 import com.google.android.exoplayer2.source.sabr.parser.models.AudioSelector;
 import com.google.android.exoplayer2.source.sabr.parser.models.CaptionSelector;
 import com.google.android.exoplayer2.source.sabr.parser.models.FormatSelector;
@@ -126,6 +124,8 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
     @Nullable private final SabrStream sabrStream;
     private final Map<String, String> sabrHeaders;
     private int nexChunkIdx = -1;
+    // Seek position requested until the stream receives segments for it (see newMediaChunk)
+    private long pendingSeekTimeUs = C.TIME_UNSET;
 
     /**
      * @param manifestLoaderErrorThrower Throws errors affecting loading of manifests.
@@ -462,16 +462,6 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
     @Override
     public boolean onChunkLoadError(Chunk chunk, boolean cancelable, Exception e, long blacklistDurationMs) {
         Log.e(TAG, "Chunk load failed: " + e.getMessage());
-
-        // A reload request is not a transport failure. Handing it back as "handled" would
-        // retry the very same request at full speed. Let it fall through to the
-        // LoadErrorHandlingPolicy, which stashes the token and fails the load.
-        Throwable cause = e.getCause();
-        if (cause instanceof SabrReloadPlayerError || cause instanceof SabrBackoffError) {
-            Log.e(TAG, "SABR control signal, letting the error policy decide: " + cause.getMessage());
-            return false;
-        }
-
         if (!cancelable) {
             return false;
         }
@@ -632,6 +622,7 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
         if (isSeek) {
             sabrStream.reset(iTag);
             nexChunkIdx = -1; // or whatever "post-init" value newMediaChunk expects
+            pendingSeekTimeUs = seekTimeUs;
         }
 
         // Old code
@@ -646,6 +637,18 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
         long startTimeMs = sabrStream.getSegmentStartTimeMs(iTag);
         long durationMs = sabrStream.getSegmentDurationMs(iTag);
         boolean isSabrTimeSet = startTimeMs >= 0 && durationMs > 0;
+
+        // FIX: long seek forward restarted the video track from the beginning.
+        // If the first response after a seek contains no segment for this track, the stream position is still 0
+        // and the next request asked for the player time 0. Keep asking for the seek position until segments arrive.
+        long requestSeekTimeUs = seekTimeUs;
+        if (!isSeek && pendingSeekTimeUs != C.TIME_UNSET) {
+            if (startTimeMs <= 0) {
+                requestSeekTimeUs = pendingSeekTimeUs;
+            } else {
+                pendingSeekTimeUs = C.TIME_UNSET;
+            }
+        }
 
         long startTimeUs = isSabrTimeSet ? startTimeMs * 1_000L : C.TIME_UNSET;
         long endTimeUs = isSabrTimeSet ? startTimeUs + (durationMs * 1_000L) : C.TIME_UNSET;
@@ -662,7 +665,7 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
                 //segmentUri.resolveUri(baseUrl),
                 DataSpec.HTTP_METHOD_POST,
                 //sabrStream.createVideoPlaybackAbrRequest(trackType, false).toByteArray(),
-                manifest.createVideoPlaybackAbrRequest(trackType, false, seekTimeUs).toByteArray(),
+                manifest.createVideoPlaybackAbrRequest(trackType, false, requestSeekTimeUs).toByteArray(),
                 0, 0, C.LENGTH_UNSET,
                 //segmentUri.start,
                 //segmentUri.start,
@@ -672,7 +675,8 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
                 sabrHeaders);
         long sampleOffsetUs = -representation.presentationTimeOffsetUs;
         Log.e(TAG, "Load media chunk: track=" + trackType + ", rn=" + manifest.getSabrRequestNumber()
-                + ", startTimeMs=" + startTimeMs + ", backoffTimeMs=" + sabrStream.getBackoffTimeMs());
+                + ", startTimeMs=" + startTimeMs + ", requestSeekTimeMs=" + (requestSeekTimeUs != C.TIME_UNSET ? requestSeekTimeUs / 1_000 : -1)
+                + ", backoffTimeMs=" + sabrStream.getBackoffTimeMs());
         return new ContainerMediaChunk(
                 dataSource,
                 dataSpec,

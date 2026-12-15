@@ -2,6 +2,10 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters.settings;
 
 import android.content.Context;
 import android.os.Build;
+import android.text.Spannable;
+import android.text.SpannableStringBuilder;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.smartyoutubetv2.common.R;
@@ -16,6 +20,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData.ColorScheme;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover;
+import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,7 +31,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
     private final PlayerData mPlayerData;
     private final DeArrowData mDeArrowData;
     private boolean mRestartApp;
-    private final Runnable mOnFinish = () -> {
+    final Runnable mOnFinish = () -> {
         if (mRestartApp) {
             mRestartApp = false;
             MessageHelpers.showLongMessage(getContext(), R.string.msg_restart_app);
@@ -69,7 +74,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.showDialog(getContext().getString(R.string.dialog_main_ui), mOnFinish);
     }
 
-    private void appendTopButtonsCategory(AppDialogPresenter settingsPresenter) {
+    void appendTopButtonsCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -88,21 +93,27 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.various_buttons), options);
     }
 
-    private void appendColorScheme(AppDialogPresenter settingsPresenter) {
+    void appendColorScheme(AppDialogPresenter settingsPresenter) {
         List<ColorScheme> colorSchemes = mMainUIData.getColorSchemes();
 
-        settingsPresenter.appendRadioCategory(getContext().getString(R.string.color_scheme), fromColorSchemes(colorSchemes));
+        settingsPresenter.appendRadioCategory(getContext().getString(R.string.accent_color), fromColorSchemes(colorSchemes));
     }
 
     private List<OptionItem> fromColorSchemes(List<ColorScheme> colorSchemes) {
         List<OptionItem> styleOptions = new ArrayList<>();
 
         for (ColorScheme colorScheme : colorSchemes) {
+            SpannableStringBuilder title = new SpannableStringBuilder("●   ");
+            title.setSpan(new ForegroundColorSpan(colorScheme.accentColor), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            title.setSpan(new RelativeSizeSpan(1.25f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            title.append(getContext().getString(colorScheme.nameResId));
+
             styleOptions.add(UiOptionItem.from(
-                    getContext().getString(colorScheme.nameResId),
+                    title,
                     option -> {
                         mMainUIData.setColorScheme(colorScheme);
-                        mRestartApp = true;
+                        mMainUIData.persistNow();
+                        showRestartConfirmDialog();
                     },
                     colorScheme.equals(mMainUIData.getColorScheme())));
         }
@@ -110,13 +121,33 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         return styleOptions;
     }
 
-    private void appendCardPreviews(AppDialogPresenter settingsPresenter) {
+    private void showRestartConfirmDialog() {
+        AppDialogPresenter dialogPresenter = AppDialogPresenter.instance(getContext());
+        List<OptionItem> options = new ArrayList<>();
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.yes), option -> {
+            dialogPresenter.closeDialog();
+            Utils.restartTheApp(getContext());
+        }));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.no), option -> {
+            dialogPresenter.goBack();
+        }));
+
+        String prompt = getContext().getString(R.string.restart_app_prompt);
+        dialogPresenter.appendStringsCategory(prompt, options);
+        dialogPresenter.showDialog(prompt);
+    }
+
+    void appendCardPreviews(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
                 {R.string.option_disabled, MainUIData.CARD_PREVIEW_DISABLED},
                 {R.string.card_preview_full, MainUIData.CARD_PREVIEW_FULL},
-                {R.string.card_preview_muted, MainUIData.CARD_PREVIEW_MUTED}}) {
+                {R.string.card_preview_muted, MainUIData.CARD_PREVIEW_MUTED},
+                {R.string.card_preview_hero_full, MainUIData.CARD_PREVIEW_HERO_FULL},
+                {R.string.card_preview_hero_muted, MainUIData.CARD_PREVIEW_HERO_MUTED}}) {
             options.add(UiOptionItem.from(getContext().getString(pair[0]), optionItem -> {
                 mMainUIData.setCardPreviewType(pair[1]);
             }, mMainUIData.getCardPreviewType() == pair[1]));
@@ -125,7 +156,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.card_preview), options);
     }
 
-    private void appendCardStyle(AppDialogPresenter settingsPresenter) {
+    void appendCardStyle(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         OptionItem multilineTitle = UiOptionItem.from(getContext().getString(R.string.card_multiline_title),
@@ -152,17 +183,17 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
                 mMainUIData.isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
         
         options.add(multilineTitle);
-        options.add(multilineSubtitle);
+        // Obsolete in modern card layout:
+        // options.add(multilineSubtitle);
         if (Build.VERSION.SDK_INT > 19) {
             options.add(autoScrolledTitle);
         }
         options.add(unlocalizedTitle);
-        options.add(roundedCardCorners);
 
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.cards_style), options);
     }
 
-    private void appendCardTitleLines(AppDialogPresenter settingsPresenter) {
+    void appendCardTitleLines(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int linesNum : new int[] {1, 2, 3, 4}) {
@@ -174,7 +205,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.card_title_lines_num), options);
     }
 
-    private void appendThumbSource(AppDialogPresenter settingsPresenter) {
+    void appendThumbSource(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -191,7 +222,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.card_content), options);
     }
 
-    private void appendChannelSortingCategory(AppDialogPresenter settingsPresenter) {
+    void appendChannelSortingCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -207,7 +238,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.channels_section_sorting), options);
     }
 
-    private void appendPlaylistsCategoryStyle(AppDialogPresenter settingsPresenter) {
+    void appendPlaylistsCategoryStyle(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -222,7 +253,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.playlists_style), options);
     }
 
-    private void appendScaleUI(AppDialogPresenter settingsPresenter) {
+    void appendScaleUI(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (float scale : new float[] {0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.75f, 0.8f, 0.85f, 0.9f, 0.95f, 1.0f, 1.05f, 1.1f, 1.15f, 1.2f, 1.25f, 1.3f, 1.35f, 1.4f}) {
@@ -237,7 +268,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.scale_ui), options);
     }
 
-    private void appendCardTextScrollSpeed(AppDialogPresenter settingsPresenter) {
+    void appendCardTextScrollSpeed(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (float factor : new float[] {1, 1.5f, 2, 2.5f, 3, 3.5f, 4, 4.5f, 5, 5.5f, 6, 6.5f, 7, 7.5f, 8}) {
@@ -249,7 +280,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.card_text_scroll_factor), options);
     }
 
-    private void appendVideoGridScale(AppDialogPresenter settingsPresenter) {
+    void appendVideoGridScale(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (float scale : new float[] {0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.25f, 1.3f, 1.35f, 1.4f, 1.5f}) {
@@ -264,7 +295,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.video_grid_scale), options);
     }
 
-    private void appendTimeFormatCategory(AppDialogPresenter settingsPresenter) {
+    void appendTimeFormatCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(
@@ -286,7 +317,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.time_format), options);
     }
 
-    private void appendMiscCategory(AppDialogPresenter settingsPresenter) {
+    void appendMiscCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
         
         options.add(UiOptionItem.from(getContext().getString(R.string.card_unlocalized_titles),
@@ -357,6 +388,10 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
         options.add(UiOptionItem.from(getContext().getString(R.string.channels_auto_load),
                 optionItem -> mMainUIData.setUploadsAutoLoadEnabled(optionItem.isSelected()),
                 mMainUIData.isUploadsAutoLoadEnabled()));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.music_mini_player_setting),
+                optionItem -> com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper.setMiniPlayerEnabled(getContext(), optionItem.isSelected()),
+                com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper.isMiniPlayerEnabled(getContext())));
 
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.player_other), options);
     }

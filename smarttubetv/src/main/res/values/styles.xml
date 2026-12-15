@@ -7,6 +7,8 @@
     <attr name="cardSelectedBackground" format="reference"/>
     <attr name="cardProgressStyle" format="reference"/>
     <attr name="appLogo" format="reference"/>
+    <!-- Google TV like cards: rounded thumbnails, focus ring, no info area panel -->
+    <attr name="cardModernStyle" format="boolean"/>
 
     <!-- Increase spacing between items in GridView -->
     <style name="GridViewStyle" parent="Widget.Leanback.GridItems.VerticalGridView">
@@ -248,4 +250,44 @@
         <item name="cardSelectedBackground">@color/card_selected_background_white_grey</item>
     </style>
     <!--  End Color scheme: Dark Blue (OLED)  -->
+
+    <!--  Color scheme: Google TV  -->
+    <style name="App.Theme.GoogleTV.Browse" parent="App.Theme.Leanback.Browse">
+        <item name="android:windowBackground">@color/gtv_background</item>
+        <item name="brandColor">@color/gtv_surface</item>
+        <item name="brandAccentColor">@color/gtv_accent</item>
+        <item name="shelfBackground">@color/gtv_background</item>
+        <item name="cardDefaultBackground">@android:color/transparent</item>
+        <item name="cardSelectedBackground">@android:color/transparent</item>
+        <item name="cardProgressStyle">@style/ProgressBarHorizontal.GoogleTV</item>
+        <item name="cardModernStyle">true</item>
+        <item name="rowHorizontalGridStyle">@style/RowViewStyle.GoogleTV</item>
+        <!-- The menu opens over the page (the page doesn't move) -->
+        <item name="browseRowsMarginStart">0dp</item>
+        <item name="appLogo">@null</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/gtv_accent</item>
+    </style>
+    <style name="App.Theme.GoogleTV.Player" parent="App.Theme.Leanback.Player">
+        <item name="playbackProgressPrimaryColor">@color/gtv_accent</item>
+        <item name="playbackProgressSecondaryColor">@color/gtv_accent_dim</item>
+        <item name="playbackControlsIconHighlightColor">@color/gtv_accent</item>
+        <item name="shelfBackground">@color/gtv_background</item>
+        <item name="cardDefaultBackground">@android:color/transparent</item>
+        <item name="cardSelectedBackground">@android:color/transparent</item>
+        <item name="cardProgressStyle">@style/ProgressBarHorizontal.GoogleTV</item>
+        <item name="cardModernStyle">true</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/gtv_accent</item>
+    </style>
+    <style name="App.Theme.GoogleTV.Preferences" parent="App.Theme.Leanback.Preferences">
+        <item name="cardModernStyle">true</item>
+        <item name="android:colorPrimary" tools:targetApi="21">@color/gtv_surface</item>
+        <item name="android:colorAccent" tools:targetApi="21">@color/gtv_accent</item>
+    </style>
+    <style name="RowViewStyle.GoogleTV" parent="RowViewStyle">
+        <item name="android:horizontalSpacing">@dimen/gtv_row_horizontal_spacing</item>
+    </style>
+    <style name="ProgressBarHorizontal.GoogleTV" parent="@android:style/Widget.ProgressBar.Horizontal">
+        <item name="android:progressDrawable">@drawable/progress_bar_gtv</item>
+    </style>
+    <!--  End Color scheme: Google TV  -->
 </resources>

@@ -31,6 +31,8 @@ public class EventsOverridePlaybackFragment extends SurfacePlaybackFragment {
         }
     }
 
+    private int mEatNextKeyUpCode = KeyEvent.KEYCODE_UNKNOWN;
+
     boolean onInterceptInputEvent(InputEvent event) {
         final boolean controlsHidden = !isControlsOverlayVisible();
         //if (DEBUG) Log.v(TAG, "onInterceptInputEvent hidden " + controlsHidden + " " + event);
@@ -44,10 +46,26 @@ public class EventsOverridePlaybackFragment extends SurfacePlaybackFragment {
             if (getInputEventHandler() != null) {
                 // VideoPlayerGlue handler
                 consumeEvent = getInputEventHandler().onKey(getView(), keyCode, (KeyEvent) event);
+                if (controlsHidden && consumeEvent && keyAction == KeyEvent.ACTION_DOWN) {
+                    mEatNextKeyUpCode = keyCode;
+                } else if (keyAction == KeyEvent.ACTION_UP && keyCode == mEatNextKeyUpCode) {
+                    mEatNextKeyUpCode = KeyEvent.KEYCODE_UNKNOWN;
+                    return true;
+                }
             }
         }
 
         if (consumeEvent) {
+            return true;
+        }
+
+        // Google TV: the buttons are under the progress bar, so UP from the bar would reach the top edge
+        // (that hides the controls). When the controls are hidden, UP only shows them.
+        if (controlsHidden && keyCode == KeyEvent.KEYCODE_DPAD_UP
+                && com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.isEnabled(getContext())) {
+            if (keyAction == KeyEvent.ACTION_DOWN) {
+                tickle();
+            }
             return true;
         }
 

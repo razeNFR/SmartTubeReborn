@@ -38,12 +38,14 @@ import java.util.List;
 public class SplashPresenter extends BasePresenter<SplashView> {
     private static final String TAG = SplashPresenter.class.getSimpleName();
     private static final long APP_INIT_DELAY_MS = 10_000;
+    private static final long FAST_WARMUP_DELAY_MS = 250;
     @SuppressLint("StaticFieldLeak")
     private static SplashPresenter sInstance;
     private static boolean sRunOnce;
     private boolean mRunPerInstance;
     private final List<IntentProcessor> mIntentChain = new ArrayList<>();
     private String mBridgePackageName;
+    private final Runnable mRunFastWarmUp = this::runFastWarmUp;
     private final Runnable mRunBackgroundTasks = this::runBackgroundTasks;
     private final Runnable mCheckForUpdates = this::checkForUpdates;
 
@@ -67,7 +69,7 @@ public class SplashPresenter extends BasePresenter<SplashView> {
 
     public static void unhold() {
         if (sInstance != null) {
-            Utils.removeCallbacks(sInstance.mRunBackgroundTasks);
+            Utils.removeCallbacks(sInstance.mRunFastWarmUp, sInstance.mRunBackgroundTasks);
         }
         sInstance = null;
     }
@@ -99,6 +101,7 @@ public class SplashPresenter extends BasePresenter<SplashView> {
     private void runPerInstanceTasks() {
         if (!mRunPerInstance) {
             mRunPerInstance = true;
+            Utils.postDelayed(mRunFastWarmUp, FAST_WARMUP_DELAY_MS);
             Utils.postDelayed(mRunBackgroundTasks, APP_INIT_DELAY_MS);
             initIntentChain();
         }
@@ -114,8 +117,16 @@ public class SplashPresenter extends BasePresenter<SplashView> {
         checkAccountPassword();
     }
 
+    private void runFastWarmUp() {
+        // Warm up VisitorData, Cronet/QUIC engine, and TLS/QUIC pools immediately at launch (Morphe prepareClients pattern)
+        YouTubeServiceManager.instance().refreshCacheIfNeeded();
+        MediaServiceManager msm = MediaServiceManager.instance();
+        msm.preconnectHost("youtubei.googleapis.com");
+        msm.preconnectHost("www.youtube.com");
+        msm.preconnectHost("music.youtube.com");
+    }
+
     private void runBackgroundTasks() {
-        YouTubeServiceManager.instance().refreshCacheIfNeeded(); // warm up player engine
         enableHistoryIfNeeded();
         Utils.updateChannels(getContext());
         GDriveBackupWorker.schedule(getContext());

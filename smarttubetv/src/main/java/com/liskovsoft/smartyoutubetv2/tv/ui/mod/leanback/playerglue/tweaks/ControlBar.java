@@ -71,6 +71,13 @@ class ControlBar extends LinearLayout {
         setFocusIndex(-1);
     }
 
+    public void focusFirstChild() {
+        if (getChildCount() > 0) {
+            setFocusIndex(0);
+            getChildAt(0).requestFocus();
+        }
+    }
+
     int getDefaultFocusIndex() {
         return mDefaultFocusToMiddle ? getChildCount() / 2 : 0;
     }
@@ -86,7 +93,14 @@ class ControlBar extends LinearLayout {
             int index = getFocusIndex() >= 0 && getFocusIndex() < getChildCount()
                     ? getFocusIndex() : getDefaultFocusIndex();
 
-            if (getChildAt(index).requestFocus(direction, previouslyFocusedRect)) {
+            View target = getChildAt(index);
+            if (target != null && target.getVisibility() == View.VISIBLE
+                    && target.requestFocus(direction, previouslyFocusedRect)) {
+                return true;
+            }
+            View def = getChildAt(getDefaultFocusIndex());
+            if (def != null && def != target && def.getVisibility() == View.VISIBLE
+                    && def.requestFocus(direction, previouslyFocusedRect)) {
                 return true;
             }
         }
@@ -96,11 +110,21 @@ class ControlBar extends LinearLayout {
     @Override
     public void addFocusables(ArrayList<View> views, int direction, int focusableMode) {
         if ((direction == ViewGroup.FOCUS_UP || direction == ViewGroup.FOCUS_DOWN)) {
-            if (getFocusIndex() >= 0 && getFocusIndex() < getChildCount()) {
-                views.add(getChildAt(getFocusIndex()));
-            } else if (getChildCount() > 0) {
-                views.add(getChildAt(getDefaultFocusIndex()));
+            int idx = getFocusIndex() >= 0 && getFocusIndex() < getChildCount()
+                    ? getFocusIndex() : getDefaultFocusIndex();
+            View target = getChildCount() > 0 ? getChildAt(idx) : null;
+            if (target != null && target.getVisibility() == View.VISIBLE) {
+                views.add(target);
+                return;
             }
+            if (getChildCount() > 0) {
+                View def = getChildAt(getDefaultFocusIndex());
+                if (def != null && def.getVisibility() == View.VISIBLE) {
+                    views.add(def);
+                    return;
+                }
+            }
+            super.addFocusables(views, direction, focusableMode);
         } else {
             super.addFocusables(views, direction, focusableMode);
         }

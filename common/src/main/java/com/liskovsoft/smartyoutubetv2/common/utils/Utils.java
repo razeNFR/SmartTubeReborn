@@ -110,6 +110,8 @@ import okhttp3.Response;
 
 public class Utils {
     public static final String[] KNOWN_PACKAGES = {
+            "org.smarttubereborn.stable",
+            "org.smarttubereborn.beta",
             "com.liskovsoft.smarttubetv.beta",
             "com.teamsmart.videomanager.tv",
             "org.smarttube.beta",
@@ -1151,6 +1153,20 @@ public class Utils {
         void process(T listener);
     }
 
+    /**
+     * Reads a system property (e.g. set with: adb shell setprop debug.xxx value). Returns null on failure.
+     */
+    @SuppressLint("PrivateApi")
+    public static String getSystemProperty(String key) {
+        try {
+            String value = (String) Class.forName("android.os.SystemProperties")
+                    .getMethod("get", String.class).invoke(null, key);
+            return value == null || value.isEmpty() ? null : value;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public static int getFasterDataSource() {
         return skipCronet() ? PlayerTweaksData.PLAYER_DATA_SOURCE_DEFAULT : preferOkHttp()
                 ? PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP : PlayerTweaksData.PLAYER_DATA_SOURCE_CRONET;
@@ -1163,7 +1179,8 @@ public class Utils {
     }
 
     private static boolean preferOkHttp() {
-        return Helpers.equalsAny(Build.MODEL, "SHIELD Android TV");
+        // NVIDIA Shield TV works best with Cronet (QUIC/HTTP3 + HTTP/2); do not force OkHttp
+        return false;
     }
 
     public static boolean isEnoughRam() {

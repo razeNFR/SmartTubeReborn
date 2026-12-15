@@ -58,6 +58,9 @@ public class PlaybackActivity extends LeanbackActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (mPlaybackFragment != null) {
+            if (mPlaybackFragment.dispatchLyricsKeyEvent(event)) {
+                return true;
+            }
             mPlaybackFragment.onDispatchKeyEvent(event);
         }
 
@@ -167,6 +170,25 @@ public class PlaybackActivity extends LeanbackActivity {
 
         // Also, avoid enter pip on stop!
         // More info: https://developer.android.com/guide/topics/ui/picture-in-picture#continuing_playback
+
+        // Optional YouTube Music Mini-Player: keep music docked in sidebar mini-player on BACK (playing OR paused!)
+        boolean miniPlayerBack = isBackPressed()
+                && com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper.isMiniPlayerEnabled(this)
+                && mPlaybackFragment != null
+                && mPlaybackFragment.isEngineInitialized()
+                && mPlaybackFragment.containsMedia()
+                && mPlaybackFragment.getVideo() != null
+                && com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper.isMusic(mPlaybackFragment.getVideo());
+        if (miniPlayerBack) {
+            mPlaybackFragment.blockEngine(true);
+            getViewManager().blockTop(this);
+            if (com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper.isMainTaskAlive()) {
+                moveTaskToBack(true);
+            } else {
+                getViewManager().startParentView(this);
+            }
+            return;
+        }
 
         // NOTE: block back button for PIP.
         // User pressed PIP button in the player.

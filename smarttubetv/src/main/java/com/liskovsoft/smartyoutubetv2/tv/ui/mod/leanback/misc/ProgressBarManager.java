@@ -7,6 +7,8 @@ import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 
 import androidx.core.content.ContextCompat;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.gtv.GtvSpinnerDrawable;
 import androidx.leanback.app.BrowseFragment;
 import androidx.leanback.app.VerticalGridFragment;
 
@@ -65,12 +67,15 @@ public final class ProgressBarManager {
         ProgressBar progressBarView = new ProgressBar(
                 rootView.getContext(), null, android.R.attr.progressBarStyleLarge);
         progressBarView.setIndeterminate(true);
-        progressBarView.setIndeterminateDrawable(
+        // Google TV: modern accent arc instead of the holo spinner
+        progressBarView.setIndeterminateDrawable(ModernCardStyle.isEnabled(rootView.getContext()) ?
+                new GtvSpinnerDrawable(rootView.getContext()) :
                 ContextCompat.getDrawable(rootView.getContext(), R.drawable.progress_large_holo));
 
-        FrameLayout.LayoutParams progressBarParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
+        // Google TV: the spinner keeps its own small size (the large style forces 76dp)
+        int size = ModernCardStyle.isEnabled(rootView.getContext()) ?
+                progressBarView.getIndeterminateDrawable().getIntrinsicWidth() : FrameLayout.LayoutParams.WRAP_CONTENT;
+        FrameLayout.LayoutParams progressBarParams = new FrameLayout.LayoutParams(size, size);
         progressBarParams.gravity = position;
         rootView.addView(progressBarView, progressBarParams);
 

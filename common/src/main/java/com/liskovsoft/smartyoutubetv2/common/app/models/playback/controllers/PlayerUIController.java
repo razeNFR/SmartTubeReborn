@@ -35,7 +35,10 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.AutoFrameRa
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.track.SubtitleTrack;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper;
 import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
+import com.liskovsoft.youtubeapi.music.YtMusicApi;
+import com.liskovsoft.youtubeapi.music.YtMusicAuth;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
@@ -249,11 +252,12 @@ public class PlayerUIController extends BasePlayerController {
     private void onPlaylistAddClicked() {
         fitVideoIntoDialog();
 
+        Video target = getMusicTargetVideo(getVideo());
         if (mPlaylistInfos == null) {
-            AppDialogUtil.showAddToPlaylistDialog(getContext(), getVideo(),
+            AppDialogUtil.showAddToPlaylistDialog(getContext(), target,
                     null);
         } else {
-            AppDialogUtil.showAddToPlaylistDialog(getContext(), getVideo(),
+            AppDialogUtil.showAddToPlaylistDialog(getContext(), target,
                     null, mPlaylistInfos, mSetPlaylistAddButtonState);
         }
     }
@@ -440,9 +444,9 @@ public class PlayerUIController extends BasePlayerController {
         }
 
         if (!dislike) {
-            callMediaItemObservable(mMediaItemService::setDislikeObserve);
+            callMediaItemObservable(mMediaItemService::setDislikeObserve, true);
         } else {
-            callMediaItemObservable(mMediaItemService::removeDislikeObserve);
+            callMediaItemObservable(mMediaItemService::removeDislikeObserve, true);
         }
     }
 
@@ -467,9 +471,17 @@ public class PlayerUIController extends BasePlayerController {
         }
 
         if (!like) {
-            callMediaItemObservable(mMediaItemService::setLikeObserve);
+            callMediaItemObservable(mMediaItemService::setLikeObserve, true);
         } else {
-            callMediaItemObservable(mMediaItemService::removeLikeObserve);
+            callMediaItemObservable(mMediaItemService::removeLikeObserve, true);
+        }
+        Video current = getVideo();
+        if (current != null && MusicHelper.isMusic(current) && YtMusicAuth.isSignedIn()) {
+            final String songId = MusicHelper.getMusicHistoryId(current);
+            final boolean targetLike = !like;
+            if (songId != null) {
+                RxHelper.runAsync(() -> YtMusicApi.setTrackLike(songId, targetLike));
+            }
         }
     }
 
@@ -672,7 +684,11 @@ public class PlayerUIController extends BasePlayerController {
     }
 
     private void callMediaItemObservable(MediaItemObservable callable) {
-        Video video = getVideo();
+        callMediaItemObservable(callable, false);
+    }
+
+    private void callMediaItemObservable(MediaItemObservable callable, boolean preferMusicSongId) {
+        Video video = preferMusicSongId ? getMusicTargetVideo(getVideo()) : getVideo();
 
         if (video == null) {
             Log.e(TAG, "Seems that video isn't initialized yet. Cancelling...");
@@ -682,6 +698,20 @@ public class PlayerUIController extends BasePlayerController {
         Observable<Void> observable = callable.call(video.mediaItem != null ? video.mediaItem : video.toMediaItem());
 
         RxHelper.execute(observable);
+    }
+
+    private Video getMusicTargetVideo(Video video) {
+        if (video == null || !MusicHelper.isMusic(video)) {
+            return video;
+        }
+        String songId = MusicHelper.getMusicHistoryId(video);
+        if (songId != null && !songId.isEmpty() && !songId.equals(video.videoId)) {
+            Video copy = video.copy();
+            copy.videoId = songId;
+            copy.mediaItem = null;
+            return copy;
+        }
+        return video;
     }
 
     private boolean handleBackKey(int keyCode) {
@@ -736,8 +766,13 @@ public class PlayerUIController extends BasePlayerController {
                     getPlayer().showOverlay(true);
                     return true; // don't show ui
                 case PlayerData.OK_UI_AND_PAUSE:
-                    // NOP
-                    break;
+                    if (getPlayer().getPlayWhenReady()) {
+                        getPlayer().setPlayWhenReady(false);
+                        getPlayer().showControls(true);
+                    } else {
+                        getPlayer().setPlayWhenReady(true);
+                    }
+                    return true;
                 case PlayerData.OK_ONLY_PAUSE:
                     getPlayer().setPlayWhenReady(!getPlayer().getPlayWhenReady());
                     return true; // don't show ui
@@ -836,7 +871,8 @@ public class PlayerUIController extends BasePlayerController {
             return;
         }
 
-        String videoId = getVideo().videoId;
+        Video target = getMusicTargetVideo(getVideo());
+        String videoId = target != null ? target.videoId : getVideo().videoId;
         mPlaylistInfos = null;
         Disposable playlistsInfoAction =
                 YouTubeServiceManager.instance().getMediaItemService().getPlaylistsInfoObserve(videoId)
@@ -1167,6 +1203,26 @@ public class PlayerUIController extends BasePlayerController {
     }
 
     private void openChannel() {
+        Video video = getVideo();
+        if (video != null && MusicHelper.isMusic(video)) {
+            YtMusicApi.MusicInfo info = MusicHelper.getInfo(video);
+            String artistBid = info != null && info.artistBrowseId != null ? info.artistBrowseId : video.channelId;
+            if (artistBid != null && (artistBid.startsWith("UC") || artistBid.startsWith("MPLAUC"))) {
+                android.content.Intent intent = new android.content.Intent();
+                intent.setClassName(getContext(), "com.liskovsoft.smartyoutubetv2.tv.ui.music.MusicArtistActivity");
+                intent.putExtra("browse_id", artistBid);
+                intent.putExtra("title", MusicHelper.getArtist(video));
+                intent.putExtra("thumbnail", video.getCardImageUrl());
+                if (!(getContext() instanceof android.app.Activity)) {
+                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                }
+                try {
+                    getContext().startActivity(intent);
+                    return;
+                } catch (Exception ignored) {
+                }
+            }
+        }
         startTempBackgroundMode(ChannelPresenter.class);
         ChannelPresenter.instance(getContext()).openChannel(getVideo());
     }

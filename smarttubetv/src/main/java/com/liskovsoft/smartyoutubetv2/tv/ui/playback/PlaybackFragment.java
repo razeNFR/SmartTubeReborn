@@ -1,8 +1,15 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.GtvQueuePanel;
 import android.media.session.PlaybackState;
 import android.os.Build.VERSION;
 import android.os.Bundle;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
+import android.widget.TextView;
+import android.graphics.Color;
+import android.util.TypedValue;
+import android.graphics.Typeface;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
@@ -81,6 +88,14 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.playback.mod.SeekModePlaybackFragmen
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.mod.surface.SurfacePlaybackFragmentGlueHost;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.BackboneQueueNavigator;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.VideoPlayerGlue;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.LyricsAction;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.GtvLyricsPanel;
+import android.graphics.Bitmap;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.request.target.SimpleTarget;
+import com.bumptech.glide.request.transition.Transition;
+import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.GtvMorePanel;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.VideoPlayerGlue.OnActionClickedListener;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.previewtimebar.StoryboardSeekDataProvider;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.chat.LiveChatView;
@@ -103,6 +118,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private static final int UPDATE_DELAY_MS = 100;
     private static final int SUGGESTIONS_START_INDEX = 1;
     private VideoPlayerGlue mPlayerGlue;
+    private GtvMorePanel mMorePanel;
+    private GtvLyricsPanel mLyricsPanel;
+    private GtvQueuePanel mQueuePanel;
+    private Bitmap mCurrentMetadataBitmap;
+    private String mCurrentMetadataArtUrl;
     private SimpleExoPlayer mPlayer;
     private PlaybackPresenter mPlaybackPresenter;
     private ArrayObjectAdapter mRowsAdapter;
@@ -235,12 +255,19 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         showHideWidgets(true); // PIP mode fix
         blockEngine(false); // reset bg mode
+        if (mLyricsPanel != null) {
+            mLyricsPanel.onResume();
+        }
         //ExoPlayerInitializer.enableAudioFocus(mPlayer, true); // Restore focus after PIP
     }
 
     @Override
     public void onPause() {
         super.onPause();
+
+        if (mLyricsPanel != null) {
+            mLyricsPanel.onPause();
+        }
 
         // NOTE: don't move this into another place! Multiple components rely on it.
         mPlaybackPresenter.onViewPaused();
@@ -251,6 +278,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         showHideWidgets(false); // PIP mode fix
         //ExoPlayerInitializer.enableAudioFocus(mPlayer, false); // Disable focus in PIP
+    }
+
+    public boolean dispatchLyricsKeyEvent(KeyEvent event) {
+        return mLyricsPanel != null && mLyricsPanel.dispatchKeyEvent(event);
     }
 
     public void onDispatchKeyEvent(KeyEvent event) {
@@ -435,6 +466,21 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             mPlayerGlue.setHost(null);
             mPlayerGlue = null;
         }
+        if (mMorePanel != null) {
+            mMorePanel.hide();
+            mMorePanel = null;
+        }
+        if (mQueuePanel != null) {
+            mQueuePanel.hide();
+            mQueuePanel = null;
+        }
+        if (getView() != null) {
+            getView().removeCallbacks(mFocusGuard);
+        }
+        if (mLyricsPanel != null) {
+            mLyricsPanel.hide();
+            mLyricsPanel = null;
+        }
         if (mDebugInfoManager != null) {
             mDebugInfoManager.show(false);
             mDebugInfoManager = null;
@@ -496,6 +542,55 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mPlayerGlue.setHost(new SurfacePlaybackFragmentGlueHost(this));
         mPlayerGlue.setSeekEnabled(true);
         mPlayerGlue.setControlsOverlayAutoHideEnabled(false); // don't show controls on some player events like play/pause/end
+        // Google TV: the less used buttons are in a panel
+        mPlayerGlue.setOnMoreClickedListener(() -> {
+            if (getView() instanceof ViewGroup) {
+                if (mMorePanel == null) {
+                    mMorePanel = new GtvMorePanel((ViewGroup) getView(), mPlayerGlue);
+                }
+                mMorePanel.setOnAudioEffectsListener(() -> {
+                    if (getContext() != null) {
+                        com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.GtvMusicAudioDialog.show(getContext());
+                    }
+                });
+                mMorePanel.setOnLyricsOptionsListener(() -> {
+                    if (getView() instanceof ViewGroup) {
+                        if (mLyricsPanel == null) {
+                            mLyricsPanel = new GtvLyricsPanel((ViewGroup) getView(), this);
+                        }
+                        mLyricsPanel.openOptionsDialog();
+                    }
+                });
+                mMorePanel.show();
+            }
+        });
+        mPlayerGlue.setOnQueueClickedListener(() -> {
+            if (getView() instanceof ViewGroup) {
+                if (mQueuePanel != null) {
+                    mQueuePanel.hide();
+                }
+                mQueuePanel = new GtvQueuePanel((ViewGroup) getView(), getVideo());
+                mQueuePanel.show();
+            }
+        });
+        mPlayerGlue.setOnLyricsClickedListener(() -> {
+            if (getView() instanceof ViewGroup) {
+                if (mLyricsPanel == null) {
+                    mLyricsPanel = new GtvLyricsPanel((ViewGroup) getView(), this);
+                }
+                boolean enabled = mLyricsPanel.toggle();
+                mPlayerGlue.setButtonState(R.id.action_lyrics, enabled ? LyricsAction.INDEX_ON : LyricsAction.INDEX_OFF);
+            }
+        });
+        mPlayerGlue.setOnLyricsLongClickedListener(() -> {
+            if (getView() instanceof ViewGroup) {
+                if (mLyricsPanel == null) {
+                    mLyricsPanel = new GtvLyricsPanel((ViewGroup) getView(), this);
+                }
+                mLyricsPanel.openOptionsDialog();
+                mPlayerGlue.setButtonState(R.id.action_lyrics, mLyricsPanel.isLyricsEnabled() ? LyricsAction.INDEX_ON : LyricsAction.INDEX_OFF);
+            }
+        });
         StoryboardSeekDataProvider.setSeekProvider(mPlayerGlue);
         hideControlsOverlay(true); // fix player ui not synced correctly
 
@@ -537,6 +632,41 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         DateTimeView clock = getView().findViewById(R.id.global_time);
         clock.showDate(false);
         clock.setVisibility(getPlayerData().isGlobalClockEnabled() ? View.VISIBLE : View.GONE);
+        applyModernClockStyle();
+    }
+
+    /**
+     * Google TV: time and "Ends at" in the top right corner, shown with the controls only
+     */
+    private void applyModernClockStyle() {
+        if (getView() == null || !ModernCardStyle.isEnabled(getContext())) {
+            return;
+        }
+
+        View wrapper = getView().findViewById(R.id.player_overlay_wrapper);
+        TextView clock = getView().findViewById(R.id.global_time);
+        TextView endingTime = getView().findViewById(R.id.global_ending_time);
+        float density = getResources().getDisplayMetrics().density;
+
+        wrapper.setPadding(0, (int) (28 * density), (int) (40 * density), 0);
+        wrapper.setAlpha(isControlsOverlayVisible() ? 1 : 0);
+
+        clock.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        clock.setTextColor(ContextCompat.getColor(getContext(), R.color.gtv_text_primary));
+        clock.setShadowLayer(8, 0, 1, Color.BLACK);
+
+        endingTime.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        endingTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        endingTime.setTextColor(ContextCompat.getColor(getContext(), R.color.gtv_text_secondary));
+        endingTime.setShadowLayer(8, 0, 1, Color.BLACK);
+    }
+
+    private void showModernClock(boolean show) {
+        View wrapper = getView() != null ? getView().findViewById(R.id.player_overlay_wrapper) : null;
+        if (wrapper != null && ModernCardStyle.isEnabled(getContext())) {
+            wrapper.animate().alpha(show ? 1 : 0).setDuration(200).start();
+        }
     }
 
     private void initializeGlobalEndingTime() {
@@ -640,6 +770,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, getVideo().getAuthor());
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, Helpers.toString(getVideo().getSecondTitleFull()));
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, getVideo().getCardImageUrl());
+            if (mCurrentMetadataBitmap != null && !mCurrentMetadataBitmap.isRecycled()) {
+                metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, mCurrentMetadataBitmap);
+                metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, mCurrentMetadataBitmap);
+            }
             metadataBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, getDurationMs());
 
             return metadataBuilder.build();
@@ -703,7 +837,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private void initPresenters() {
-        mRowPresenter = new CustomListRowPresenter() {
+        boolean isModern = getContext() != null && com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.isEnabled(getContext());
+        mRowPresenter = new CustomListRowPresenter(isModern ? androidx.leanback.widget.FocusHighlight.ZOOM_FACTOR_XSMALL : androidx.leanback.widget.FocusHighlight.ZOOM_FACTOR_MEDIUM) {
             @Override
             protected void onBindRowViewHolder(RowPresenter.ViewHolder holder, Object item) {
                 super.onBindRowViewHolder(holder, item);
@@ -724,6 +859,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             }
         };
         mRowPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
+        if (isModern) {
+            mRowPresenter.setHeaderPresenter(new com.liskovsoft.smartyoutubetv2.tv.presenter.GtvRowHeaderPresenter());
+        }
 
         mCardPresenter = new VideoCardPresenter();
         mShortsPresenter = new ShortsCardPresenter();
@@ -821,6 +959,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         @Override
         public void onTopEdgeFocused() {
+            if (mGuardActionId != -1 && System.currentTimeMillis() < mGuardUntilMs
+                    && !(mPlayerGlue != null && mPlayerGlue.getLastNavKeyMs() > mGuardStartMs)) {
+                // The focus fell on the seek bar because a button was refreshed: not the user going up
+                restorePrimaryActionFocus(mGuardActionId, 3);
+                return;
+            }
             showOverlay(false);
         }
 
@@ -837,11 +981,233 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mExoPlayerController.setVideo(video);
 
         if (mPlayerGlue != null && video != null) {
-            // Preserve player formatting
-            mPlayerGlue.setTitle(video.getTitleFull() != null ? video.getTitleFull() : "...");
-            mPlayerGlue.setSubtitle(video.getSecondTitleFull() != null ? createSubtitle(video) : "...");
+            keepPlayerRowInPlace();
+            // Metadata updates now bind in place (ControlBar & focus stay untouched across skips)
+            CharSequence newTitle = video.getTitleFull() != null ? video.getTitleFull() : null;
+            CharSequence newSubtitle = video.getSecondTitleFull() != null ? createSubtitle(video) : null;
+            if (newTitle != null && !TextUtils.equals(String.valueOf(newTitle), String.valueOf(mPlayerGlue.getTitle()))) {
+                mPlayerGlue.setTitle(newTitle);
+            } else if (newTitle == null && mPlayerGlue.getTitle() == null) {
+                mPlayerGlue.setTitle("...");
+            }
+            if (newSubtitle != null && !TextUtils.equals(String.valueOf(newSubtitle), String.valueOf(mPlayerGlue.getSubtitle()))) {
+                mPlayerGlue.setSubtitle(newSubtitle);
+            }
             mPlayerGlue.setVideo(video);
+            if (getView() instanceof ViewGroup) {
+                if (mLyricsPanel == null) {
+                    mLyricsPanel = new GtvLyricsPanel((ViewGroup) getView(), this);
+                }
+                mLyricsPanel.onVideoChanged(video);
+                mPlayerGlue.setAudioStageMode(mLyricsPanel.isAudioStageActive());
+                int targetLyricsState = mLyricsPanel.isLyricsEnabled() ? LyricsAction.INDEX_ON : LyricsAction.INDEX_OFF;
+                if (mPlayerGlue.getButtonState(R.id.action_lyrics) != targetLyricsState) {
+                    mPlayerGlue.setButtonState(R.id.action_lyrics, targetLyricsState);
+                }
+            }
+            // Music: YouTube Music like buttons.
+            // Type not known yet (next track loading): keep the current bar, so the buttons and the focus don't jump.
+            boolean typeKnown = MusicHelper.getInfo(video) != null;
+            boolean isMusic = MusicHelper.isMusic(video);
+            if (typeKnown || isMusic) {
+                com.liskovsoft.smartyoutubetv2.common.misc.MusicAudioSettings.setActiveTrack(
+                        getContext(), isMusic, video.loudnessDb);
+                int focusedActionId = getFocusedPrimaryActionId();
+                boolean rebuilt = mPlayerGlue.setMusicMode(isMusic, MusicHelper.canToggleVideoMode(video), MusicHelper.isVideoMode(video.videoId));
+                if (rebuilt && focusedActionId != -1) {
+                    startFocusGuard();
+                    restorePrimaryActionFocus(focusedActionId, 3);
+                }
+                if (isMusic) {
+                    final String currentId = video.videoId;
+                    com.liskovsoft.smartyoutubetv2.common.misc.MusicQueue.prepare(video, () -> {
+                        Video cur = getVideo();
+                        if (cur != null && Helpers.equals(cur.videoId, currentId)) {
+                            Video nextMusic = com.liskovsoft.smartyoutubetv2.common.misc.MusicQueue.getNext(cur);
+                            if (nextMusic != null) {
+                                setNextTitle(nextMusic);
+                            }
+                        }
+                    });
+                }
+            }
+            updateMediaSessionArtwork(video);
         }
+    }
+
+    /**
+     * A refresh of the player row (title, avatar...) replaced the whole row by a copy (change animation):
+     * the focused button vanished and the row jumped. Update it in place instead.
+     */
+    private void keepPlayerRowInPlace() {
+        if (mRowsSupportFragment == null || mRowsSupportFragment.getVerticalGridView() == null) {
+            return;
+        }
+        androidx.recyclerview.widget.RecyclerView.ItemAnimator animator = mRowsSupportFragment.getVerticalGridView().getItemAnimator();
+        if (animator instanceof androidx.recyclerview.widget.SimpleItemAnimator) {
+            ((androidx.recyclerview.widget.SimpleItemAnimator) animator).setSupportsChangeAnimations(false);
+        }
+    }
+
+    private static final long FOCUS_GUARD_MS = 5_000;
+    private int mGuardActionId = -1;
+    private long mGuardUntilMs;
+    private long mGuardStartMs;
+    private final Runnable mFocusGuard = new Runnable() {
+        @Override
+        public void run() {
+            View root = getView();
+            if (root == null || System.currentTimeMillis() > mGuardUntilMs || mGuardActionId == -1) {
+                mGuardActionId = -1;
+                return;
+            }
+            boolean panelShown = (mQueuePanel != null && mQueuePanel.isShown()) || (mMorePanel != null && mMorePanel.isShown());
+            if (isOverlayShown() && !panelShown) {
+                int current = getFocusedPrimaryActionId();
+                boolean userMoved = mPlayerGlue != null && mPlayerGlue.getLastNavKeyMs() > mGuardStartMs;
+                if (current == mGuardActionId) {
+                    // still in place
+                } else if (userMoved) {
+                    // the user moved (arrow keys): follow, don't fight
+                    if (current != -1) {
+                        mGuardActionId = current;
+                        mGuardStartMs = System.currentTimeMillis();
+                    }
+                } else {
+                    View focused = root.findFocus();
+                    if (com.liskovsoft.smartyoutubetv2.tv.BuildConfig.DEBUG) android.util.Log.i("FocusGuard", "Focus moved by the app to " + (focused != null ? focused.getClass().getSimpleName() : "nothing")
+                            + " (button " + current + "): back to button " + mGuardActionId);
+                    restorePrimaryActionFocus(mGuardActionId, 1);
+                }
+            }
+            root.postDelayed(this, 150);
+        }
+    };
+
+    /**
+     * A new track is loading: for a few seconds, a lost focus goes back to the button that had it
+     */
+    private void startFocusGuard() {
+        View root = getView();
+        if (root == null) {
+            return;
+        }
+        if (com.liskovsoft.smartyoutubetv2.tv.BuildConfig.DEBUG) {
+            installFocusLogger(root);
+        }
+        long now = System.currentTimeMillis();
+        boolean guardActive = mGuardActionId != -1 && now < mGuardUntilMs
+                && !(mPlayerGlue != null && mPlayerGlue.getLastNavKeyMs() > mGuardStartMs);
+        if (guardActive) {
+            // Same track refreshed (type now known): keep the button chosen at the click, the focus may have moved since
+            mGuardUntilMs = now + FOCUS_GUARD_MS;
+            return;
+        }
+        int focused = getFocusedPrimaryActionId();
+        if (focused == -1 || !isOverlayShown()) {
+            return;
+        }
+        if (com.liskovsoft.smartyoutubetv2.tv.BuildConfig.DEBUG) {
+            android.util.Log.i("FocusGuard", "Guard on button " + focused);
+        }
+        mGuardActionId = focused;
+        mGuardStartMs = System.currentTimeMillis();
+        mGuardUntilMs = mGuardStartMs + FOCUS_GUARD_MS;
+        root.removeCallbacks(mFocusGuard);
+        root.postDelayed(mFocusGuard, 300);
+    }
+
+    private boolean mFocusLoggerInstalled;
+
+    /**
+     * Logs who takes the focus while a guard is active (diagnosis)
+     */
+    private void installFocusLogger(View root) {
+        if (mFocusLoggerInstalled) {
+            return;
+        }
+        mFocusLoggerInstalled = true;
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
+            if (mGuardActionId != -1 && System.currentTimeMillis() < mGuardUntilMs) {
+                android.util.Log.i("FocusGuard", "Focus: " + (oldFocus != null ? oldFocus.getClass().getSimpleName() : "null")
+                        + " -> " + (newFocus != null ? newFocus.getClass().getSimpleName() : "null")
+                        + " (button " + getFocusedPrimaryActionId() + ", overlay=" + isOverlayShown() + ")");
+            }
+        });
+    }
+
+    /**
+     * Id of the player button that has the focus (-1 if none)
+     */
+    private int getFocusedPrimaryActionId() {
+        View root = getView();
+        View focused = root != null ? root.findFocus() : null;
+        if (focused == null || mPlayerGlue == null || mPlayerGlue.getControlsRow() == null) {
+            return -1;
+        }
+        View child = focused;
+        while (child.getParent() instanceof View) {
+            View parent = (View) child.getParent();
+            if (parent.getId() == R.id.control_bar && parent instanceof ViewGroup) {
+                int index = ((ViewGroup) parent).indexOfChild(child);
+                androidx.leanback.widget.ObjectAdapter adapter = mPlayerGlue.getControlsRow().getPrimaryActionsAdapter();
+                if (adapter != null && index >= 0 && index < adapter.size() && adapter.get(index) instanceof androidx.leanback.widget.Action) {
+                    return (int) ((androidx.leanback.widget.Action) adapter.get(index)).getId();
+                }
+                return -1;
+            }
+            child = parent;
+        }
+        return -1;
+    }
+
+    /**
+     * The buttons were rebuilt (music <-> video): give the focus back to the same button
+     */
+    private void restorePrimaryActionFocus(int actionId, int attempts) {
+        View root = getView();
+        if (root == null || attempts <= 0) {
+            return;
+        }
+        root.postDelayed(() -> {
+            if (getView() == null || mPlayerGlue == null || mPlayerGlue.getControlsRow() == null || !isOverlayShown()) {
+                return;
+            }
+            androidx.leanback.widget.ObjectAdapter adapter = mPlayerGlue.getControlsRow().getPrimaryActionsAdapter();
+            int index = -1;
+            for (int i = 0; adapter != null && i < adapter.size(); i++) {
+                if (adapter.get(i) instanceof androidx.leanback.widget.Action && ((androidx.leanback.widget.Action) adapter.get(i)).getId() == actionId) {
+                    index = i;
+                    break;
+                }
+            }
+            ViewGroup bar = findControlBar(getView(), index);
+            View target = bar != null && index >= 0 ? bar.getChildAt(index) : null;
+            if (target != null && target.isFocusable()) {
+                target.requestFocus();
+            } else {
+                restorePrimaryActionFocus(actionId, attempts - 1); // views not bound yet
+            }
+        }, 80);
+    }
+
+    /**
+     * The visible button bar that has a button at this position
+     */
+    private static ViewGroup findControlBar(View view, int index) {
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            if (group.getId() == R.id.control_bar && group.isShown() && index >= 0 && index < group.getChildCount()) {
+                return group;
+            }
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ViewGroup found = findControlBar(group.getChildAt(i), index);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     @Override
@@ -1226,6 +1592,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void showControlsOverlay(boolean runAnimation) {
         super.showControlsOverlay(mIsUIAnimationsEnabled);
+        showModernClock(true);
 
         // Do throttle. Called so many times. Rely on boxing because initial state is unknown.
         if (mIsControlsShownPreviously != null && mIsControlsShownPreviously) {
@@ -1248,6 +1615,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void hideControlsOverlay(boolean runAnimation) {
         super.hideControlsOverlay(mIsUIAnimationsEnabled);
+        showModernClock(false);
 
         // Do throttle. Called so many times. Rely on boxing because initial state is unknown.
         if (mIsControlsShownPreviously != null && !mIsControlsShownPreviously) {
@@ -1302,10 +1670,14 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         if (forbidShowOverlay(show)) {
             return;
         }
-
         showOverlay(show);
-
         setPlayerRowIndex(0);
+        if (show && mRowsSupportFragment != null) {
+            ViewHolder vh = mRowsSupportFragment.getRowViewHolder(0);
+            if (vh instanceof PlaybackTransportRowPresenter.ViewHolder) {
+                ((PlaybackTransportRowPresenter.ViewHolder) vh).focusPlayPause();
+            }
+        }
     }
 
     @Override
@@ -1637,9 +2009,38 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
      * Also UI may auto hide if user holds seek (< or > buttons).
      */
     private boolean forbidShowOverlay(boolean show) {
+        // Google TV: the controls stay while the More panel is open (the auto hide timer would hide them)
+        if (!show && mMorePanel != null && mMorePanel.isShown()) {
+            return true;
+        }
+
         boolean showUiInPip = show && isInPIPMode();
         boolean hideUiSeeking = !show && mPlayerGlue != null && mPlayerGlue.isSeeking();
         return showUiInPip || hideUiSeeking;
+    }
+
+    private void updateMediaSessionArtwork(Video video) {
+        if (video == null || getContext() == null) {
+            return;
+        }
+        String artUrl = video.getCardImageUrl();
+        if (artUrl == null || artUrl.equals(mCurrentMetadataArtUrl)) {
+            return;
+        }
+        mCurrentMetadataArtUrl = artUrl;
+        Glide.with(getContext().getApplicationContext())
+                .asBitmap()
+                .load(artUrl)
+                .apply(ViewUtil.glideOptions())
+                .into(new SimpleTarget<Bitmap>(320, 320) {
+                    @Override
+                    public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
+                        mCurrentMetadataBitmap = resource;
+                        if (mMediaSessionConnector != null) {
+                            mMediaSessionConnector.invalidateMediaSessionMetadata();
+                        }
+                    }
+                });
     }
 
     private MainUIData getMainUIData() {

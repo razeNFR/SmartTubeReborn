@@ -138,6 +138,7 @@ public class AppPreferenceManager {
             preference.setPersistent(false);
             preference.setTitle(item.getTitle());
             preference.setDefaultValue(item.isSelected());
+            preference.setSummary(item.getDescription());
             preference.setOnPreferenceChangeListener((pref, newValue) -> {
                 item.onSelect((boolean) newValue);
                 return true;
@@ -173,17 +174,31 @@ public class AppPreferenceManager {
         pref.setEntries(prefData.entries);
         pref.setEntryValues(prefData.values);
         pref.setValue(prefData.defaultValue);
+        pref.setSummary(getSelectedTitle(category.options, prefData.defaultValue)); // current value under the title
 
         pref.setOnPreferenceChangeListener((preference, newValue) -> {
             for (OptionItem optionItem : category.options) {
                 if (newValue.equals(optionItem.toString())) {
                     optionItem.onSelect(true);
+                    preference.setSummary(optionItem.getTitle());
                     break;
                 }
             }
 
             return true;
         });
+    }
+
+    private static CharSequence getSelectedTitle(List<OptionItem> items, String value) {
+        if (value != null) {
+            for (OptionItem item : items) {
+                if (value.equals(item.toString())) {
+                    return item.getTitle();
+                }
+            }
+        }
+
+        return null;
     }
 
     private void initMultiSelectListPreference(OptionCategory category, MultiSelectListPreference pref) {

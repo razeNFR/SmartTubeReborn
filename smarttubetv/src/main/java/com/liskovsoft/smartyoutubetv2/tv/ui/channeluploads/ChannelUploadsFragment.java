@@ -32,6 +32,16 @@ public class ChannelUploadsFragment extends VideoGridFragment implements Channel
     }
 
     @Override
+    protected boolean hasBrowseRail() {
+        return false;
+    }
+
+    @Override
+    protected float getGtvTopFraction() {
+        return 0.06f;
+    }
+
+    @Override
     protected VideoGroupPresenter getMainPresenter() {
         return ChannelUploadsPresenter.instance(getContext());
     }
@@ -99,6 +109,10 @@ public class ChannelUploadsFragment extends VideoGridFragment implements Channel
      * https://stackoverflow.com/questions/9685658/add-padding-on-view-programmatically
      */
     private void removeTopPadding() {
+        if (getContext() != null && com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.isEnabled(getContext())) {
+            return; // Keep Google TV focus room intact so Row 1 focused cards & rings are never clipped!
+        }
+
         VerticalGridView browseGrid = getBrowseGrid();
 
         if (browseGrid == null) {

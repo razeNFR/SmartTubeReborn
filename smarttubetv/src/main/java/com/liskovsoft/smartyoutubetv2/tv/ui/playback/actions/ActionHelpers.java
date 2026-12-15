@@ -12,9 +12,13 @@ import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
 import androidx.core.content.ContextCompat;
 import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 
 public class ActionHelpers {
     public static int getIconHighlightColor(Context context) {
+        if (ModernCardStyle.isEnabled(context)) {
+            return ModernCardStyle.getAccentColor(context);
+        }
         TypedValue outValue = new TypedValue();
         if (context.getTheme().resolveAttribute(R.attr.playbackControlsIconHighlightColor,
                 outValue, true)) {

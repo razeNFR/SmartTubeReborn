@@ -49,7 +49,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
     private final NetworkData mNetworkData;
     private final SidebarService mSidebarService;
     private boolean mRestartApp;
-    private final Runnable mOnFinish = () -> {
+    final Runnable mOnFinish = () -> {
         if (mRestartApp) {
             mRestartApp = false;
             MessageHelpers.showLongMessage(getContext(), R.string.msg_restart_app);
@@ -89,7 +89,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.showDialog(getContext().getString(R.string.settings_general), mOnFinish);
     }
 
-    private void appendEnabledSections(AppDialogPresenter settingsPresenter) {
+    void appendEnabledSections(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         Map<Integer, Integer> sections = mSidebarService.getDefaultSections();
@@ -110,7 +110,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.side_panel_sections), options);
     }
 
-    private void appendHideContent(AppDialogPresenter settingsPresenter) {
+    void appendHideContent(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(getContext().getString(R.string.hide_shorts_everywhere),
@@ -183,7 +183,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.hide_unwanted_content), options);
     }
 
-    private void appendContextMenuItemsCategory(AppDialogPresenter settingsPresenter) {
+    void appendContextMenuItemsCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         Map<Long, Integer> menuNames = getMenuNames();
@@ -208,7 +208,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.context_menu), options);
     }
 
-    private void appendContextMenuSortingCategory(AppDialogPresenter settingsPresenter) {
+    void appendContextMenuSortingCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         Map<Long, Integer> menuNames = getMenuNames();
@@ -269,7 +269,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         dialog.showDialog();
     }
 
-    private void appendBootToSection(AppDialogPresenter settingsPresenter) {
+    void appendBootToSection(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         Map<Integer, Integer> sections = mSidebarService.getDefaultSections();
@@ -301,7 +301,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.boot_to_section), options);
     }
 
-    private void appendAppExitCategory(AppDialogPresenter settingsPresenter) {
+    void appendAppExitCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -316,12 +316,12 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.app_exit_shortcut), options);
     }
 
-    private void appendBackgroundPlaybackCategory(AppDialogPresenter settingsPresenter) {
+    void appendBackgroundPlaybackCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createBackgroundPlaybackCategory(getContext(), mPlayerData, mGeneralData);
         settingsPresenter.appendRadioCategory(category.title, category.options);
     }
 
-    private void appendKeyRemappingCategory(AppDialogPresenter settingsPresenter) {
+    void appendKeyRemappingCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from("OK -> " + getContext().getString(R.string.player_toggle_speed),
@@ -452,7 +452,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.key_remapping), options);
     }
 
-    private void appendScreenDimmingCategory(AppDialogPresenter settingsPresenter) {
+    void appendScreenDimmingCategory(AppDialogPresenter settingsPresenter) {
         settingsPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.screen_dimming), optionItem -> {
             AppDialogPresenter presenter = AppDialogPresenter.instance(getContext());
             appendScreenDimmingAmountCategory(presenter);
@@ -461,7 +461,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         }));
     }
 
-    private void appendScreenDimmingAmountCategory(AppDialogPresenter settingsPresenter) {
+    void appendScreenDimmingAmountCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         int activeMode = mGeneralData.getScreensaverDimmingPercents();
@@ -484,7 +484,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
     }
 
     @SuppressLint("StringFormatMatches")
-    private void appendScreenDimmingTimeoutCategory(AppDialogPresenter settingsPresenter) {
+    void appendScreenDimmingTimeoutCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         int screensaverTimeoutMs = mGeneralData.getScreensaverTimeoutMs();
@@ -535,7 +535,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
     //    settingsPresenter.appendRadioCategory(getContext().getString(R.string.time_format), options);
     //}
 
-    private void appendHistoryCategory(AppDialogPresenter settingsPresenter) {
+    void appendHistoryCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -551,7 +551,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.header_history), options);
     }
 
-    private void appendMiscCategory(AppDialogPresenter settingsPresenter) {
+    void appendMiscCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(getContext().getString(R.string.disable_screensaver),
@@ -633,7 +633,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.player_other), options);
     }
 
-    private void appendInternetCensorship(AppDialogPresenter settingsPresenter) {
+    void appendInternetCensorship(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         appendProxyManager(settingsPresenter, options);
@@ -643,7 +643,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.network_settings), options);
     }
 
-    private void appendProxyManager(AppDialogPresenter settingsPresenter, List<OptionItem> options) {
+    void appendProxyManager(AppDialogPresenter settingsPresenter, List<OptionItem> options) {
         ProxyManager proxyManager = new ProxyManager(getContext());
 
         if (proxyManager.isProxySupported()) {
@@ -664,7 +664,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         }
     }
 
-    private void appendConscrypt(AppDialogPresenter settingsPresenter, List<OptionItem> options) {
+    void appendConscrypt(AppDialogPresenter settingsPresenter, List<OptionItem> options) {
         options.add(UiOptionItem.from(getContext().getString(R.string.enable_conscrypt),
                 getContext().getString(R.string.enable_conscrypt_desc),
                 option -> {

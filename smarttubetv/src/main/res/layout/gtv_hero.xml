@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google TV: big presentation of the focused video, drawn behind the rows -->
+<com.liskovsoft.smartyoutubetv2.tv.ui.widgets.gtv.GtvHeroView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/gtv_hero"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:focusable="false"
+    android:importantForAccessibility="no">
+
+    <FrameLayout
+        android:id="@+id/gtv_hero_image_container"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_gravity="top|end">
+
+        <ImageView
+            android:id="@+id/gtv_hero_image"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/gtv_hero_scrim_start" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/gtv_hero_scrim_bottom" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/gtv_hero_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/gtv_hero_channel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:textColor="@color/gtv_accent"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/gtv_hero_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:lineSpacingMultiplier="1.1"
+            android:maxLines="3"
+            android:textColor="@color/gtv_text_primary"
+            android:textSize="21sp" />
+
+        <TextView
+            android:id="@+id/gtv_hero_info"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/gtv_text_secondary"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/gtv_hero_description"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:lineSpacingMultiplier="1.15"
+            android:maxLines="2"
+            android:textColor="@color/gtv_text_secondary"
+            android:textSize="14sp" />
+    </LinearLayout>
+</com.liskovsoft.smartyoutubetv2.tv.ui.widgets.gtv.GtvHeroView>

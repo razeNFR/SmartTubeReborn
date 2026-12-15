@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
@@ -167,7 +168,8 @@ public class SponsorBlockController extends BasePlayerController {
     }
 
     private void updateSponsorSegmentsAndWatch(Video item) {
-        if (item == null || item.videoId == null || item.isLive || getSponsorBlockData().getEnabledCategories().isEmpty()) {
+        if (item == null || item.videoId == null || item.isLive || getSponsorBlockData().getEnabledCategories().isEmpty()
+                || MusicHelper.isAudioSwapped(item)) { // the official video's segments don't apply to its song version
             mActiveSegments = mOriginalSegments = null;
             mCachedSegmentsAction = null;
             return;
@@ -421,5 +423,53 @@ public class SponsorBlockController extends BasePlayerController {
 
     private boolean isChannelExcluded(String channelId) {
         return !mSkipExclude && getSponsorBlockData().isChannelExcluded(channelId);
+    }
+
+    /**
+     * Returns true if {@code positionMs} is inside (or past) a trailing SponsorBlock outro/endcard
+     * block that reaches the end of the video, so quitting there marks the video as finished.
+     */
+    public boolean isInFinalOutro(String videoId, long positionMs, long durationMs) {
+        if (videoId == null || !Helpers.equals(videoId, mVideoId)
+                || mOriginalSegments == null || mOriginalSegments.isEmpty()
+                || durationMs <= 0 || positionMs <= 0) {
+            return false;
+        }
+
+        long boundaryMs = durationMs - 15_000L;
+        long finalOutroStartMs = Long.MAX_VALUE;
+        boolean expanded;
+        do {
+            expanded = false;
+            for (SponsorSegment segment : mOriginalSegments) {
+                if (segment == null || !isTrailingEndCategory(segment.getCategory())) {
+                    continue;
+                }
+                long segStart = segment.getStartMs();
+                long segEnd = segment.getEndMs();
+                if (segEnd >= boundaryMs && segStart < finalOutroStartMs) {
+                    finalOutroStartMs = segStart;
+                    boundaryMs = Math.min(boundaryMs, Math.max(0L, segStart - 3_000L));
+                    expanded = true;
+                }
+            }
+        } while (expanded);
+
+        if (finalOutroStartMs == Long.MAX_VALUE) {
+            return false;
+        }
+        // Safety guard: never treat the first half of a video as a final outro
+        if (finalOutroStartMs < durationMs / 2L) {
+            return false;
+        }
+        return positionMs >= Math.max(0L, finalOutroStartMs - 2_000L);
+    }
+
+    private static boolean isTrailingEndCategory(String category) {
+        return SponsorSegment.CATEGORY_OUTRO.equals(category)
+                || SponsorSegment.CATEGORY_SELF_PROMO.equals(category)
+                || SponsorSegment.CATEGORY_INTERACTION.equals(category)
+                || SponsorSegment.CATEGORY_PREVIEW_RECAP.equals(category)
+                || SponsorSegment.CATEGORY_SPONSOR.equals(category);
     }
 }

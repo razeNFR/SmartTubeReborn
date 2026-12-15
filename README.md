@@ -1,8 +1,8 @@
-# SmartTubeReborn 🚀
+﻿# SmartTubeReborn 🚀
 
 **A performance-focused fork of SmartTube, designed to make YouTube faster, smoother, and more modern on Android TV.**
 
-> 🚧 **Work in Progress — Development is ongoing. No public builds or releases are available yet.**
+> ✅ **v1.0 is now available!** Download the signed APK from [Releases](https://github.com/razeNFR/SmartTubeReborn/releases/latest) — built-in GitHub auto-updates included.
 
 ## 🎯 Project Goals
 
@@ -23,9 +23,12 @@ SmartTubeReborn aims to improve performance, responsiveness, and the overall vie
 - **Modernized Video Player** — An improved player interface with a cleaner, more contemporary look and feel.
 - **Improved User Experience** — Modern visuals, smoother interactions, and a more consistent design.
 
-### 🔧 And More...
+### 🎵 Built-in YouTube Music TV & Native Cast
 
-Additional improvements, optimizations, and features may be introduced as development progresses.
+- **Full YouTube Music Experience** — Dedicated Music tab, Artist & Album pages, Music Search, Liked Music & Music History, multi-account isolation, sidebar Mini-Player, real-time Volume Normalizer & 10-Band Graphic Equalizer.
+- **60fps Synced Karaoke Lyrics** — LiMusic-powered word-by-word synced lyrics (`Limusic`, `Unison`, `LyricsPlus`, `Lrc.Red`, `Boidu`, `Paxsenix`, `LRCLIB`, `YouTube Music`, `Netease`, `KuGou`) with smooth spring scrolling, feathered sweep, and global TV audio offset.
+- **Native YouTube TV Cast (DIAL + Lounge)** — Auto-discovery & seamless control from YouTube and YouTube Music mobile apps.
+- **GitHub Releases Auto-Updater** — Automatic in-app update checks and ABI-matched APK installation directly from GitHub Releases.
 
 ## 🚧 Development Status
 
@@ -36,10 +39,10 @@ This project is currently under active development.
 - [x] Improved seeking and buffering
 - [X] Modernized Google TV-inspired interface
 - [X] Updated video player
-- [ ] Testing and stability improvements
-- [ ] First public build
+- [x] Testing and stability improvements
+- [x] First public build (**v1.0**)
 
-**No public source code, APKs, or releases are available yet.** This repository currently serves as a place to present the project's goals and track its development.
+**Package ID:** `org.smarttubereborn.stable` (installs cleanly side-by-side with official SmartTube without conflicts).
 
 ## 💡 Vision
 

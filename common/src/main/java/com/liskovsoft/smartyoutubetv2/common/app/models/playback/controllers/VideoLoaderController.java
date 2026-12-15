@@ -23,9 +23,14 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.VideoActionP
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import com.liskovsoft.smartyoutubetv2.common.utils.PerfLog;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper;
+import com.liskovsoft.smartyoutubetv2.common.misc.MusicQueue;
+
+import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
 
 public class VideoLoaderController extends BasePlayerController {
@@ -90,6 +95,8 @@ public class VideoLoaderController extends BasePlayerController {
             loadVideo(item); // force play immediately even the same video
         } else {
             mPendingVideo = item;
+            PerfLog.start(item.videoId);
+            MediaServiceManager.instance().preloadFormatInfo(item);
         }
     }
 
@@ -106,6 +113,11 @@ public class VideoLoaderController extends BasePlayerController {
 
     @Override
     public void onEngineReleased() {
+        disposeActions();
+    }
+
+    @Override
+    public void onFinish() {
         disposeActions();
     }
 
@@ -145,12 +157,44 @@ public class VideoLoaderController extends BasePlayerController {
 
         openVideoInt(mSuggestionsController.getPrevious());
 
-        if (getPlayerTweaksData().isPlayerUiOnNextEnabled()) {
+        if (getPlayerTweaksData().isPlayerUiOnNextEnabled() || isMusicNow()) { // music: the bar stays (like YouTube)
             getPlayer().showOverlay(true);
         }
     }
 
     public void loadNext() {
+        if (getPlayer() == null || getVideo() == null) {
+            return;
+        }
+
+        // Music: the YouTube Music queue (album/playlist or song radio) comes first, after the user's queue.
+        // Not loaded yet (skipping fast): wait for it instead of the regular suggestions.
+        Video current = getVideo();
+        if (MusicHelper.isMusic(current) && !current.isRemote && !current.isShuffled && mPlaylist.getNext() == null
+                && MusicQueue.getNext(current) == null) {
+            getPlayer().showOverlay(true);
+            MusicQueue.prepare(current, () -> {
+                if (getPlayer() == null || getVideo() != current) {
+                    return; // the user moved on
+                }
+                Video musicNext = MusicQueue.getNext(current);
+                if (musicNext != null) {
+                    openVideoInt(musicNext);
+                } else {
+                    loadNextRegular();
+                }
+            });
+            return;
+        }
+
+        loadNextRegular();
+    }
+
+    private boolean isMusicNow() {
+        return getVideo() != null && MusicHelper.isMusic(getVideo());
+    }
+
+    private void loadNextRegular() {
         if (getPlayer() == null || getVideo() == null) {
             return;
         }
@@ -163,7 +207,7 @@ public class VideoLoaderController extends BasePlayerController {
             waitMetadataSync(getVideo(), true);
         }
 
-        if (getPlayerTweaksData().isPlayerUiOnNextEnabled()) {
+        if (getPlayerTweaksData().isPlayerUiOnNextEnabled() || isMusicNow()) { // music: the bar stays (like YouTube)
             getPlayer().showOverlay(true);
         }
     }
@@ -171,6 +215,20 @@ public class VideoLoaderController extends BasePlayerController {
     @Override
     public void onPlayEnd() {
         if (getPlayer() == null) {
+            return;
+        }
+
+        // Quick Sleep Timer: "End of track" stops cleanly right here
+        if (com.liskovsoft.smartyoutubetv2.common.misc.SleepTimerManager.consumeEndOfTrack()) {
+            stopPlayback();
+            getPlayer().showOverlay(true);
+            return;
+        }
+
+        // Music Repeat-One mode: seamlessly replay current song
+        if (MusicHelper.isMusic(getVideo()) && MusicQueue.isRepeatOne()) {
+            getPlayer().setPositionMs(0);
+            getPlayer().setPlayWhenReady(true);
             return;
         }
 
@@ -255,14 +313,169 @@ public class VideoLoaderController extends BasePlayerController {
         Utils.post(mShowProgressBar);
         disposeActions();
 
+        PerfLog.start(video.videoId);
+
         ServiceManager service = YouTubeServiceManager.instance();
         MediaItemService mediaItemManager = service.getMediaItemService();
-        mFormatInfoAction = mediaItemManager.getFormatInfoObserve(video.videoId)
-                .subscribe(this::processFormatInfo,
-                           error -> {
-                               getPlayer().showProgressBar(false);
-                               mErrorFixerController.runFormatErrorAction(error);
-                           });
+
+        boolean resolveMusic = !isEmbedPlayer() && !video.isLive && !video.isUpcoming && !video.isShorts;
+
+        if (!resolveMusic) {
+            mFormatInfoAction = mediaItemManager.getFormatInfoObserve(video.videoId)
+                    .subscribe(this::processFormatInfo,
+                            error -> {
+                                getPlayer().showProgressBar(false);
+                                mErrorFixerController.runFormatErrorAction(error);
+                            });
+            return;
+        }
+
+        // Fast path 1: MusicInfo already cached (e.g. from hover prefetch or replay) -> 0 ms wait on music.youtube.com!
+        if (MusicHelper.getInfo(video) != null) {
+            String targetId = MusicHelper.isAudioSwapped(video) ? MusicHelper.getPlayedId(video) : video.videoId;
+            if (targetId == null) {
+                targetId = video.videoId;
+            }
+            mFormatInfoAction = mediaItemManager.getFormatInfoObserve(targetId)
+                    .subscribe(format -> {
+                                if (getPlayer() != null && getVideo() != null) {
+                                    getPlayer().setVideo(getVideo());
+                                    if (MusicHelper.isMusic(getVideo())) {
+                                        MusicQueue.prepare(getVideo(), null);
+                                    }
+                                }
+                                processFormatInfo(format);
+                            },
+                            error -> {
+                                getPlayer().showProgressBar(false);
+                                mErrorFixerController.runFormatErrorAction(error);
+                            });
+            return;
+        }
+
+        // Fast path 2: Launch formatInfo and MusicInfo in parallel.
+        // For normal YouTube videos (not from Music tab / "- Topic"), as soon as formatInfo arrives with a non-Music
+        // category (Gaming, Tech, News, etc.), ExoPlayer starts IMMEDIATELY without waiting on music.youtube.com!
+        // Only Music-category videos (or null category / Music tab) wait briefly for MusicInfo so official clips (OMV)
+        // still swap cleanly to their official song version + synced lyrics.
+        boolean fromMusicContext = (video.getGroup() != null && video.getGroup().getType() == com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_MUSIC)
+                || (video.getAuthor() != null && video.getAuthor().endsWith("- Topic"));
+        long musicTimeoutMs = fromMusicContext ? 2_500L : 900L;
+
+        Observable<MusicResolve> musicObs = RxHelper.fromCallable(() -> new MusicResolve(MusicHelper.loadInfoFast(video)))
+                .timeout(musicTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .onErrorReturnItem(new MusicResolve(null))
+                .replay(1)
+                .refCount();
+
+        Observable<MediaItemFormatInfo> formatObs = mediaItemManager.getFormatInfoObserve(video.videoId);
+
+        if (fromMusicContext) {
+            mFormatInfoAction = Observable.zip(
+                            musicObs.observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread()),
+                            formatObs,
+                            (music, format) -> {
+                                if (format != null && format.getCategory() != null) {
+                                    com.liskovsoft.youtubeapi.music.YtMusicApi.applyKnownCategory(video.videoId, format.getCategory());
+                                }
+                                return format;
+                            })
+                    .flatMap(format -> {
+                        if (MusicHelper.isAudioSwapped(video)) {
+                            Log.d(TAG, "Official video %s: playing its song version %s", video.videoId, MusicHelper.getPlayedId(video));
+                            return mediaItemManager.getFormatInfoObserve(MusicHelper.getPlayedId(video));
+                        }
+                        return Observable.just(format);
+                    })
+                    .subscribe(format -> finishFormatLoad(video, format),
+                            error -> {
+                                getPlayer().showProgressBar(false);
+                                mErrorFixerController.runFormatErrorAction(error);
+                            });
+        } else {
+            // Kick off musicObs in parallel right away, but let formatObs drive startup immediately for non-music videos
+            final io.reactivex.disposables.Disposable[] parallelMusicDisp = new io.reactivex.disposables.Disposable[1];
+            parallelMusicDisp[0] = musicObs.subscribe(ignored -> {}, ignored -> {});
+
+            mFormatInfoAction = formatObs
+                    .flatMap(format -> {
+                        String category = format != null ? format.getCategory() : null;
+                        if (category != null) {
+                            com.liskovsoft.youtubeapi.music.YtMusicApi.applyKnownCategory(video.videoId, category);
+                        }
+                        // Non-music category confirmed -> start ExoPlayer immediately with 0 ms wait on music.youtube.com!
+                        if (category != null && !"Music".equalsIgnoreCase(category)) {
+                            RxHelper.disposeActions(parallelMusicDisp[0]);
+                            return Observable.just(format);
+                        }
+                        // Category is "Music" or absent -> join the already-in-flight musicObs so OMV clips still swap to ATV song
+                        return musicObs
+                                .take(1)
+                                .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                                .flatMap(music -> {
+                                    if (MusicHelper.isAudioSwapped(video)) {
+                                        Log.d(TAG, "Official video %s: playing its song version %s", video.videoId, MusicHelper.getPlayedId(video));
+                                        return mediaItemManager.getFormatInfoObserve(MusicHelper.getPlayedId(video));
+                                    }
+                                    return Observable.just(format);
+                                });
+                    })
+                    .doFinally(() -> RxHelper.disposeActions(parallelMusicDisp[0]))
+                    .subscribe(format -> finishFormatLoad(video, format),
+                            error -> {
+                                getPlayer().showProgressBar(false);
+                                mErrorFixerController.runFormatErrorAction(error);
+                            });
+        }
+    }
+
+    private void finishFormatLoad(Video video, MediaItemFormatInfo format) {
+        if (getPlayer() != null && getVideo() != null) {
+            // Refresh the music display, buttons and lyrics now that the type is known
+            getPlayer().setVideo(getVideo());
+            // "Up next": YouTube Music queue (album/playlist or song radio)
+            if (MusicHelper.isMusic(getVideo())) {
+                MusicQueue.prepare(getVideo(), null);
+            }
+        }
+        processFormatInfo(format);
+        // If a UGC video had no category in its player response, classify in background without delaying playback
+        if (MusicHelper.isPendingUgcCategory(video)) {
+            final String targetVideoId = video.videoId;
+            RxHelper.runAsync(() -> {
+                boolean becameMusic = com.liskovsoft.youtubeapi.music.YtMusicApi.resolveUgcCategoryIfNeeded(targetVideoId);
+                if (becameMusic) {
+                    Utils.post(() -> {
+                        if (getPlayer() != null && getVideo() != null && targetVideoId.equals(getVideo().videoId)) {
+                            getPlayer().setVideo(getVideo());
+                            MusicQueue.prepare(getVideo(), null);
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    private static final class MusicResolve {
+        final Object info;
+
+        MusicResolve(Object info) {
+            this.info = info;
+        }
+    }
+
+    @Override
+    public void onButtonClicked(int buttonId, int buttonState) {
+        if (buttonId == R.id.action_music_video_toggle && getVideo() != null && MusicHelper.canToggleVideoMode(getVideo())) {
+            // Song version <-> official video: preserve exact playback timestamp instead of resetting to 0:00
+            Video current = getVideo();
+            long posMs = getPlayer() != null ? getPlayer().getPositionMs() : 0L;
+            MusicHelper.setVideoMode(current.videoId, !MusicHelper.isVideoMode(current.videoId));
+            if (posMs > 1_000L) {
+                current.pendingPosMs = posMs;
+            }
+            loadVideo(current);
+        }
     }
 
     private void processFormatInfo(MediaItemFormatInfo formatInfo) {
@@ -273,6 +486,9 @@ public class VideoLoaderController extends BasePlayerController {
         }
 
         String bgImageUrl = null;
+
+        PerfLog.mark("format info received");
+        MediaServiceManager.instance().preconnect(formatInfo);
 
         getVideo().sync(formatInfo);
 

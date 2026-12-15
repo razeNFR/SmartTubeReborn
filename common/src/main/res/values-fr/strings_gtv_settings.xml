@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gtv_settings_playback">Lecture</string>
+    <string name="gtv_settings_player_ui">Affichage du lecteur</string>
+    <string name="gtv_settings_appearance">Apparence</string>
+    <string name="gtv_settings_content">Accueil et contenu</string>
+    <string name="gtv_settings_remote">Télécommande</string>
+    <string name="gtv_settings_addons">SponsorBlock et DeArrow</string>
+    <string name="gtv_settings_system">Système</string>
+    <string name="gtv_settings_advanced">Avancé</string>
+    <string name="gtv_sub_video_quality">Qualité vidéo</string>
+    <string name="gtv_sub_playback">Lecture et suggestions</string>
+    <string name="gtv_sub_audio">Audio</string>
+    <string name="gtv_sub_seeking">Navigation dans la vidéo</string>
+    <string name="gtv_sub_buttons">Boutons</string>
+    <string name="gtv_sub_controls">Barre de contrôle</string>
+    <string name="gtv_sub_clock">Horloge</string>
+    <string name="gtv_sub_chat">Chat et commentaires</string>
+    <string name="gtv_sub_theme">Thème et écran</string>
+    <string name="gtv_sub_cards">Tuiles</string>
+    <string name="gtv_sub_menus">Menus</string>
+    <string name="gtv_sub_sections">Sections</string>
+    <string name="gtv_sub_hide_shorts">Masquer les Shorts</string>
+    <string name="gtv_sub_hide_other">Masquer d\'autres contenus</string>
+    <string name="gtv_sub_channels">Chaînes et playlists</string>
+    <string name="gtv_sub_quick_nav">Navigation rapide</string>
+    <string name="gtv_sub_keys">Touches avancées</string>
+    <string name="gtv_sub_exit">Quitter et retour</string>
+    <string name="gtv_sub_security">Sécurité et enfants</string>
+    <string name="gtv_sub_screen">Écran</string>
+    <string name="gtv_sub_codecs">Formats et codecs</string>
+    <string name="gtv_sub_device_fixes">Corrections d\'appareils</string>
+    <string name="gtv_sub_live">Diffusions en direct</string>
+    <string name="gtv_sub_other">Autres options</string>
+    <string name="gtv_desc_accounts">Profils YouTube, connexion et changement de compte</string>
+    <string name="gtv_desc_playback">Qualité vidéo, buffer, fréquence d\'images, audio et sous-titres</string>
+    <string name="gtv_desc_player_ui">Boutons, barre de contrôle, horloge, chat et commentaires</string>
+    <string name="gtv_desc_appearance">Thème, taille de l\'interface, style des tuiles et menus</string>
+    <string name="gtv_desc_content">Sections du menu, masquer les Shorts, chaînes et historique</string>
+    <string name="gtv_desc_remote">Navigation rapide, touches personnalisées et contrôle externe</string>
+    <string name="gtv_desc_search">Recherche vocale, clavier, historique et suggestions</string>
+    <string name="gtv_desc_addons">Passer les segments sponsorisés et titres alternatifs</string>
+    <string name="gtv_desc_system">Langue, sécurité, réseau, sauvegarde et à propos</string>
+    <string name="gtv_desc_advanced">Formats, codecs, flux en direct et correctifs d\'appareils</string>
+</resources>

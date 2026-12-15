@@ -15,7 +15,11 @@ public class CustomVerticalGridPresenter extends VerticalGridPresenter {
     }
 
     public CustomVerticalGridPresenter(int layoutResId, int rootResId) {
-        super(ViewUtil.FOCUS_ZOOM_FACTOR, ViewUtil.FOCUS_DIMMER_ENABLED);
+        this(layoutResId, rootResId, ViewUtil.FOCUS_ZOOM_FACTOR);
+    }
+
+    public CustomVerticalGridPresenter(int layoutResId, int rootResId, int focusZoomFactor) {
+        super(focusZoomFactor, ViewUtil.FOCUS_DIMMER_ENABLED);
 
         mLayoutResId = layoutResId;
         mRootResId = rootResId;

@@ -715,12 +715,20 @@ public class SabrManifestParser {
 
     private ClientInfo createClientInfo(MediaItemFormatInfo formatInfo) {
         MediaItemFormatInfo.ClientInfo clientInfo = formatInfo.getClientInfo();
+        ClientName clientName = ClientName.UNKNOWN_INTERFACE;
+        if (clientInfo != null && clientInfo.getClientName() != null) {
+            try {
+                clientName = ClientName.valueOf(clientInfo.getClientName().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+                clientName = ClientName.TVHTML5;
+            }
+        }
 
         return ClientInfo.newBuilder()
-                .setClientName(ClientName.valueOf(clientInfo.getClientName().toUpperCase()))
-                .setClientVersion(clientInfo.getClientVersion())
-                .setOsName(clientInfo.getOsName())
-                .setOsVersion(clientInfo.getOsVersion())
+                .setClientName(clientName)
+                .setClientVersion(clientInfo != null && clientInfo.getClientVersion() != null ? clientInfo.getClientVersion() : "")
+                .setOsName(clientInfo != null && clientInfo.getOsName() != null ? clientInfo.getOsName() : "")
+                .setOsVersion(clientInfo != null && clientInfo.getOsVersion() != null ? clientInfo.getOsVersion() : "")
                 .build();
     }
 

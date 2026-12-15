@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Color scheme: Google TV -->
+<resources>
+    <color name="gtv_background">#FF101318</color>
+    <color name="gtv_surface">#FF1B1E26</color>
+    <color name="gtv_surface_variant">#FF2A2F3A</color>
+    <color name="gtv_accent">#FF8AB4F8</color>
+    <color name="gtv_accent_dim">#668AB4F8</color>
+    <color name="gtv_text_primary">#FFE8EAED</color>
+    <color name="gtv_text_secondary">#FF9AA0A6</color>
+    <color name="gtv_focus_ring">#FFF1F3F4</color>
+    <color name="gtv_on_accent">#FF0B1A33</color>
+    <color name="gtv_like">#FF81C995</color>
+    <color name="gtv_like_fair">#FFFDD663</color>
+    <color name="gtv_dislike">#FFF28B82</color>
+</resources>

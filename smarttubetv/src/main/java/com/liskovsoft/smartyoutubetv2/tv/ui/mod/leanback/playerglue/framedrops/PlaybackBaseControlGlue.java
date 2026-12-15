@@ -534,15 +534,19 @@ public abstract class PlaybackBaseControlGlue<T extends PlayerAdapter> extends P
      * {@link PlaybackTransportRowPresenter#setDescriptionPresenter(Presenter)}.
      * @param cover The drawable representing cover image.
      */
+    protected void notifyMetadataChanged() {
+        if (getHost() != null) {
+            getHost().notifyPlaybackRowChanged();
+        }
+    }
+
     public void setArt(Drawable cover) {
         if (mCover == cover) {
             return;
         }
         this.mCover = cover;
         mControlsRow.setImageDrawable(mCover);
-        if (getHost() != null) {
-            getHost().notifyPlaybackRowChanged();
-        }
+        notifyMetadataChanged();
     }
 
     /**
@@ -562,9 +566,7 @@ public abstract class PlaybackBaseControlGlue<T extends PlayerAdapter> extends P
             return;
         }
         mBody = body;
-        if (getHost() != null) {
-            getHost().notifyPlaybackRowChanged();
-        }
+        notifyMetadataChanged();
     }
 
     /**
@@ -584,9 +586,7 @@ public abstract class PlaybackBaseControlGlue<T extends PlayerAdapter> extends P
             return;
         }
         mSubtitle = subtitle;
-        if (getHost() != null) {
-            getHost().notifyPlaybackRowChanged();
-        }
+        notifyMetadataChanged();
     }
 
     /**
@@ -605,9 +605,7 @@ public abstract class PlaybackBaseControlGlue<T extends PlayerAdapter> extends P
             return;
         }
         mTitle = title;
-        if (getHost() != null) {
-            getHost().notifyPlaybackRowChanged();
-        }
+        notifyMetadataChanged();
     }
 
     /**
@@ -631,9 +629,7 @@ public abstract class PlaybackBaseControlGlue<T extends PlayerAdapter> extends P
         mControlsRow.setDuration(getDuration());
         mControlsRow.setCurrentPosition(getCurrentPosition());
 
-        if (getHost() != null) {
-            getHost().notifyPlaybackRowChanged();
-        }
+        notifyMetadataChanged();
     }
 
     /**

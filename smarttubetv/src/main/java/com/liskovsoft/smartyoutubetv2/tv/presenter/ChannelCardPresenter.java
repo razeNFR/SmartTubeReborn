@@ -16,6 +16,8 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.RequestOptions;
+import androidx.core.widget.ImageViewCompat;
 import com.bumptech.glide.request.target.Target;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
@@ -35,10 +37,22 @@ public class ChannelCardPresenter extends LongClickPresenter {
     private int mSelectedTextColor;
     private int mWidth;
     private int mHeight;
+    private int mModernWidth;
+
+    /**
+     * Google TV: list item (avatar, name, new content dot) of the given width
+     */
+    public void setModernLayout(int widthPx) {
+        mModernWidth = widthPx;
+    }
 
     @Override
     public ViewHolder onCreateViewHolder(ViewGroup parent) {
         Context context = parent.getContext();
+
+        if (mModernWidth > 0) {
+            return createModernViewHolder(context);
+        }
 
         mDefaultBackgroundColor =
                 ContextCompat.getColor(context, Helpers.getThemeAttr(context, R.attr.cardDefaultBackground));
@@ -91,12 +105,60 @@ public class ChannelCardPresenter extends LongClickPresenter {
         return new ViewHolder(container);
     }
 
+    private ViewHolder createModernViewHolder(Context context) {
+        @SuppressLint("InflateParams")
+        View container = LayoutInflater.from(context).inflate(R.layout.gtv_channel_item, null);
+        View wrapper = container.findViewById(R.id.channel_card_wrapper);
+        ViewUtil.setDimensions(wrapper, mModernWidth, -1);
+
+        int accent = com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.getAccentColor(context);
+        int darkBg = ContextCompat.getColor(context, R.color.gtv_background);
+        android.content.res.ColorStateList dotTint = new android.content.res.ColorStateList(
+                new int[][] {new int[] {android.R.attr.state_focused}, new int[] {}},
+                new int[] {darkBg, accent});
+
+        TextView textView = container.findViewById(R.id.channel_title);
+        ImageViewCompat.setImageTintList(container.findViewById(R.id.channel_new_dot), dotTint);
+
+        boolean autoScrollEnabled = isCardTextAutoScrollEnabled(context);
+        if (autoScrollEnabled) {
+            ViewUtil.setTextScrollSpeed(textView, getCardTextScrollSpeed(context));
+            container.setOnFocusChangeListener((v, hasFocus) -> {
+                if (hasFocus) {
+                    ViewUtil.enableMarquee(textView);
+                } else {
+                    ViewUtil.disableMarquee(textView);
+                }
+            });
+        }
+
+        return new ViewHolder(container);
+    }
+
+    private void bindModern(ViewHolder viewHolder, Video video) {
+        Context context = viewHolder.view.getContext();
+        ((TextView) viewHolder.view.findViewById(R.id.channel_title)).setText(video.getTitle());
+        viewHolder.view.findViewById(R.id.channel_new_dot).setVisibility(video.hasNewContent ? View.VISIBLE : View.GONE);
+
+        Glide.with(context)
+                .load(video.cardImageUrl)
+                .apply(ViewUtil.glideOptions())
+                .apply(RequestOptions.circleCropTransform())
+                .listener(mErrorListener)
+                .into((ImageView) viewHolder.view.findViewById(R.id.channel_image));
+    }
+
     @Override
     public void onBindViewHolder(ViewHolder viewHolder, Object item) {
         super.onBindViewHolder(viewHolder, item);
 
         Context context = viewHolder.view.getContext();
         Video video = (Video) item;
+
+        if (mModernWidth > 0) {
+            bindModern(viewHolder, video);
+            return;
+        }
 
         ViewUtil.setDimensions(viewHolder.view.findViewById(R.id.channel_card_wrapper), mWidth, -1); // don't do auto height
 
@@ -124,6 +186,7 @@ public class ChannelCardPresenter extends LongClickPresenter {
         // Remove references to images so that the garbage collector can free up memory.
         ImageView imageView = viewHolder.view.findViewById(R.id.channel_image);
         imageView.setImageDrawable(null);
+        Glide.with(viewHolder.view.getContext().getApplicationContext()).clear(imageView);
     }
 
     private void updateDimensions(Context context) {

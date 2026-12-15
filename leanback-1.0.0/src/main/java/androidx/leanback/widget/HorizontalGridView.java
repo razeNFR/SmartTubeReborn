@@ -78,6 +78,63 @@ public class HorizontalGridView extends BaseGridView {
         initAttributes(context, attrs);
     }
 
+    // MOD: left edge fade that erases the items (hardware offscreen layer limited to the fade strip):
+    // cheap (unlike the bitmap fading edge above) and works over any background.
+    // The strip is the left padding: the items scrolled out of it fade out.
+    private boolean mEraseLeftEdge;
+    private final Paint mErasePaint = new Paint();
+    private int mEraseShaderLength;
+
+    public void setLeftEdgeErase(boolean erase) {
+        mEraseLeftEdge = erase;
+        invalidate();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        int fade = mEraseLeftEdge ? getPaddingLeft() : 0;
+
+        if (fade <= 0 || !hasChildUnder(fade)) {
+            super.dispatchDraw(canvas);
+            return;
+        }
+
+        if (mEraseShaderLength != fade) {
+            mEraseShaderLength = fade;
+            mErasePaint.setShader(new LinearGradient(0, 0, fade, 0, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            mErasePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+        }
+
+        int height = getHeight();
+        int save = canvas.save();
+        canvas.clipRect(fade, 0, getWidth(), height);
+        super.dispatchDraw(canvas);
+        canvas.restoreToCount(save);
+
+        // Draw ONLY the 1-2 children intersecting the left fade strip instead of re-drawing the entire row
+        save = android.os.Build.VERSION.SDK_INT >= 21
+                ? canvas.saveLayer(0, 0, fade, height, null)
+                : canvas.saveLayer(0, 0, fade, height, null, Canvas.ALL_SAVE_FLAG);
+        long drawingTime = getDrawingTime();
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child.getVisibility() == VISIBLE && child.getLeft() < fade && child.getRight() > 0) {
+                drawChild(canvas, child, drawingTime);
+            }
+        }
+        canvas.drawRect(0, 0, fade, height, mErasePaint);
+        canvas.restoreToCount(save);
+    }
+
+    private boolean hasChildUnder(int edge) {
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i).getLeft() < edge) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     protected void initAttributes(Context context, AttributeSet attrs) {
         initBaseGridViewAttributes(context, attrs);
         TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.lbHorizontalGridView);

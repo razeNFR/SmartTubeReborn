@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <integer name="gtv_title_orb_scale_percent">70</integer>
+    <!-- Smaller grow of the focused title buttons (search, account) -->
+    <item name="lb_search_orb_focused_zoom" type="fraction">110%</item>
+</resources>

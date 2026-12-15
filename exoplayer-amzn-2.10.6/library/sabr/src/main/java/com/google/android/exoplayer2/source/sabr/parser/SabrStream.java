@@ -138,6 +138,14 @@ public class SabrStream {
     }
 
 
+    private long perfLastHeaderMs = -1;
+    private long perfMediaBytes;
+
+    // Media bytes received between two media headers and the time it took (network throughput)
+    private void logPerf(UMPPart part) {
+        // Silenced on hot path to avoid logcat I/O overhead on every media chunk
+    }
+
     public SabrPart parse(@NonNull ExtractorInput extractorInput) {
         SabrPart result = null;
 
@@ -147,6 +155,8 @@ public class SabrStream {
             if (part == null) {
                 break;
             }
+
+            logPerf(part);
 
             result = parsePart(part);
 
@@ -336,6 +346,7 @@ public class SabrStream {
         }
 
         Log.d(TAG, "Process StreamProtectionStatus: %s", sps);
+        android.util.Log.i("STPerf", "[sabr] stream protection status: " + (sps.hasStatus() ? sps.getStatus() : "none"));
         ProcessStreamProtectionStatusResult result = processor.processStreamProtectionStatus(sps);
 
         return result.sabrPart;

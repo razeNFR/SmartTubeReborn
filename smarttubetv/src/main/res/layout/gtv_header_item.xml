@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google TV menu item: optional group caption / divider, then icon + label (white pill when focused) -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <View
+        android:id="@+id/gtv_menu_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
+        android:background="#14FFFFFF"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/gtv_menu_caption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingTop="18dp"
+        android:paddingBottom="6dp"
+        android:textColor="#FF6F757C"
+        android:textSize="13sp"
+        android:letterSpacing="0.04"
+        android:visibility="gone" />
+
+    <androidx.leanback.widget.NonOverlappingLinearLayout
+        android:id="@+id/gtv_menu_row"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/gtv_menu_main_item_height"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:gravity="center_vertical"
+        android:duplicateParentState="true"
+        android:background="@drawable/gtv_menu_item_background"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/header_icon"
+            android:layout_width="@dimen/gtv_menu_main_icon_size"
+            android:layout_height="@dimen/gtv_menu_main_icon_size"
+            android:duplicateParentState="true"
+            android:tint="@color/gtv_menu_main_content"
+            android:contentDescription="@string/header_icon" />
+
+        <com.liskovsoft.smartyoutubetv2.tv.ui.widgets.marqueetextviewcompat.HeaderMarqueeTextViewCompat
+            android:id="@+id/header_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="18dp"
+            android:duplicateParentState="true"
+            android:singleLine="true"
+            android:maxWidth="180sp"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:ellipsize="marquee"
+            android:scrollHorizontally="true"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="@dimen/gtv_menu_main_text_size"
+            android:textColor="@color/gtv_menu_main_content" />
+    </androidx.leanback.widget.NonOverlappingLinearLayout>
+</LinearLayout>

@@ -22,6 +22,11 @@ import android.os.Build;
 import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
+import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
+import androidx.core.content.ContextCompat;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernPlayerStyle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -124,6 +129,7 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         int mPositionsLength;
         long mSeekIncrementMs = -1;
         long mSeekStartTimeMs;
+        long mSeekOriginTimeMs;
         final PlayerData mPlayerData;
 
         // MOD: update quality info
@@ -396,7 +402,7 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                 return false;
             }
 
-            switch (mPlayerData.getSeekPreviewMode()) {
+            switch (mIsModern && mPlayerData.getSeekPreviewMode() != PlayerData.SEEK_PREVIEW_NONE ? PlayerData.SEEK_PREVIEW_SINGLE : mPlayerData.getSeekPreviewMode()) {
                 case PlayerData.SEEK_PREVIEW_CAROUSEL_SLOW:
                     // Calculate thumbs size based on width
                     mThumbsBar.setNumberOfThumbs(-1);
@@ -414,6 +420,9 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
             }
 
             mThumbsBar.setThumbsRotation(mPlayerData.getRotationAngle());
+            if (mIsModern) {
+                updateModernSeekPreview();
+            }
 
             return true;
         }
@@ -453,6 +462,11 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                 }
             });
             mProgressBar = (SeekBar) rootView.findViewById(R.id.playback_progress);
+            mProgressBar.setOnFocusChangeListener((v, hasFocus) -> {
+                if (mIsModern && hasFocus) {
+                    setFocusedActionLabel(null);
+                }
+            });
             mProgressBar.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View view) {
@@ -562,7 +576,358 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
             mThumbsBar = (ThumbsBar) rootView.findViewById(R.id.thumbs_row);
             mThumbsBarTitle = (TextView) rootView.findViewById(com.liskovsoft.smartyoutubetv2.tv.R.id.thumbs_row_title);
             mThumbsBarWrapper = (ViewGroup) rootView.findViewById(com.liskovsoft.smartyoutubetv2.tv.R.id.thumbs_row_wrapper);
+
+            mIsModern = ModernCardStyle.isEnabled(rootView.getContext());
+            if (mIsModern) {
+                applyModernLayout();
+            }
         }
+
+        // region Cinema Modern HUD: borderless bar header (action label + time), sleek seekbar, open circular controls
+
+        boolean mIsModern;
+        boolean mAudioStageMode;
+        View mModernControlsRow;
+        RelativeLayout mModernBarHeader;
+        TextView mFocusedActionLabel;
+
+        private void applyModernLayout() {
+            Context context = view.getContext();
+            float density = context.getResources().getDisplayMetrics().density;
+            ViewGroup transportRow = (ViewGroup) mProgressBar.getParent();
+            View controlsRow = (View) mControlsDock.getParent();
+            View secondaryRow = (View) mSecondaryControlsDock.getParent();
+
+            // Clean generous spacing between video header and progress bar
+            View controlsCard = (View) mDescriptionDock.getParent();
+            if (controlsCard != null && controlsCard.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ((ViewGroup.MarginLayoutParams) controlsCard.getLayoutParams()).bottomMargin = (int) (10 * density);
+            }
+            // Tall enough for 7dp active bar + glowing white playhead dot without clipping
+            if (mProgressBar.getLayoutParams() != null) {
+                mProgressBar.getLayoutParams().height = (int) (20 * density);
+            }
+
+            transportRow.removeView(controlsRow);
+            int progressIndex = transportRow.indexOfChild(mProgressBar);
+
+            // Fixed-height sleek header bar sitting right above the seek bar:
+            // Left = active focused action label, Right = crisp borderless elapsed / total time
+            mModernBarHeader = new RelativeLayout(context);
+            mModernBarHeader.setMinimumHeight((int) (22 * density));
+            LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            headerParams.bottomMargin = (int) (4 * density);
+            transportRow.addView(mModernBarHeader, progressIndex, headerParams);
+            progressIndex = transportRow.indexOfChild(mProgressBar);
+
+            LinearLayout.LayoutParams controlsParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            controlsParams.topMargin = (int) (10 * density);
+            transportRow.addView(controlsRow, progressIndex + 1, controlsParams);
+            if (controlsRow.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ((ViewGroup.MarginLayoutParams) controlsRow.getLayoutParams()).leftMargin = 0;
+            }
+            mModernControlsRow = controlsRow;
+
+            // Open, borderless controls row floating directly over the smooth bottom cinema scrim
+            RelativeLayout.LayoutParams dockParams = new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dockParams.addRule(RelativeLayout.CENTER_VERTICAL);
+            mControlsDock.setLayoutParams(dockParams);
+            mControlsDock.setBackground(null);
+            int dockPadV = (int) (4 * density);
+            mControlsDock.setPadding(0, dockPadV, 0, dockPadV);
+            mControlsDock.setClipChildren(false);
+            mControlsDock.setClipToPadding(false);
+
+            View timeWrapper = (View) mCurrentTime.getParent();
+            TextView sepView = (TextView) ((ViewGroup) timeWrapper).findViewById(R.id.separate_time);
+            if (controlsRow instanceof RelativeLayout) {
+                ((ViewGroup) controlsRow).setClipChildren(false);
+                ((ViewGroup) controlsRow).setClipToPadding(false);
+
+                if (sepView != null) {
+                    RelativeLayout.LayoutParams curLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    mCurrentTime.setLayoutParams(curLp);
+
+                    RelativeLayout.LayoutParams sepLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    sepLp.addRule(RelativeLayout.END_OF, R.id.current_time);
+                    sepLp.setMarginStart((int) (5 * density));
+                    sepView.setLayoutParams(sepLp);
+
+                    RelativeLayout.LayoutParams totLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    totLp.addRule(RelativeLayout.END_OF, R.id.separate_time);
+                    totLp.setMarginStart((int) (5 * density));
+                    mTotalTime.setLayoutParams(totLp);
+                }
+
+                // Clean borderless time aligned on the right above the seek bar
+                RelativeLayout.LayoutParams timeParams = new RelativeLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                timeParams.addRule(RelativeLayout.ALIGN_PARENT_END);
+                timeParams.addRule(RelativeLayout.CENTER_VERTICAL);
+                moveTo(timeWrapper, mModernBarHeader, timeParams);
+                timeWrapper.setBackground(null);
+                timeWrapper.setPadding(0, 0, 0, 0);
+
+                // Subtle focused-action label on the left above the seek bar
+                mFocusedActionLabel = new TextView(context);
+                mFocusedActionLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                mFocusedActionLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                mFocusedActionLabel.setTextColor(0xE0FFFFFF);
+                mFocusedActionLabel.setShadowLayer(8, 0, 1, 0xCC000000);
+                mFocusedActionLabel.setMaxLines(1);
+                mFocusedActionLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                RelativeLayout.LayoutParams labelLp = new RelativeLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                labelLp.addRule(RelativeLayout.ALIGN_PARENT_START);
+                labelLp.addRule(RelativeLayout.CENTER_VERTICAL);
+                labelLp.addRule(RelativeLayout.START_OF, timeWrapper.getId());
+                labelLp.setMarginEnd((int) (16 * density));
+                mModernBarHeader.addView(mFocusedActionLabel, labelLp);
+            }
+
+            if (mCurrentTime != null) {
+                mCurrentTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                mCurrentTime.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                mCurrentTime.setTextColor(Color.WHITE);
+                mCurrentTime.setShadowLayer(8, 0, 1, 0xCC000000);
+            }
+            if (sepView != null) {
+                sepView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                sepView.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
+                sepView.setTextColor(0x66FFFFFF);
+                sepView.setShadowLayer(6, 0, 1, 0xCC000000);
+            }
+            if (mTotalTime != null) {
+                mTotalTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                mTotalTime.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                mTotalTime.setTextColor(0xA6FFFFFF);
+                mTotalTime.setShadowLayer(8, 0, 1, 0xCC000000);
+            }
+
+            mAdditionalInfo.setVisibility(View.GONE);
+            secondaryRow.setVisibility(View.GONE);
+        }
+
+        void setFocusedActionLabel(CharSequence label) {
+            if (!mIsModern || mFocusedActionLabel == null) {
+                return;
+            }
+            CharSequence target = label != null ? label : "";
+            if (android.text.TextUtils.equals(mFocusedActionLabel.getText(), target)) {
+                return;
+            }
+            mFocusedActionLabel.setText(target);
+            if (target.length() > 0) {
+                mFocusedActionLabel.animate().cancel();
+                mFocusedActionLabel.setAlpha(0.55f);
+                mFocusedActionLabel.animate().alpha(1f).setDuration(90).start();
+            }
+        }
+
+        void setAudioStageMode(boolean active) {
+            if (mAudioStageMode == active) {
+                return;
+            }
+            mAudioStageMode = active;
+            if (mIsModern) {
+                updateModernDescriptionVisibility(!mInSeek);
+            }
+        }
+
+        private void updateModernDescriptionVisibility(boolean fullMode) {
+            boolean showDesc = fullMode && !mAudioStageMode;
+            int vis = showDesc ? View.VISIBLE : View.GONE;
+            if (mDescriptionDock != null && mDescriptionDock.getVisibility() != vis) {
+                mDescriptionDock.setVisibility(vis);
+            }
+            if (mDescriptionViewHolder != null && mDescriptionViewHolder.view.getVisibility() != vis) {
+                mDescriptionViewHolder.view.setVisibility(vis);
+            }
+        }
+
+        TextView mSeekTimePill;
+        TextView mSpeedPill;
+        boolean mThumbsTitleStyled;
+
+        /**
+         * Cinema seek preview: floating rounded preview above the bar with chapter title & crisp white time pill
+         */
+        private void updateModernSeekPreview() {
+            Context context = view.getContext();
+            float density = context.getResources().getDisplayMetrics().density;
+
+            if (!mThumbsTitleStyled && mThumbsBarTitle != null) {
+                mThumbsTitleStyled = true;
+                if (mThumbsBarTitle.getParent() == mThumbsBarWrapper) {
+                    mThumbsBarWrapper.removeView(mThumbsBarTitle);
+                }
+                ModernPlayerStyle.stylePill(mThumbsBarTitle);
+                if (mThumbsBarTitle.getBackground() instanceof android.graphics.drawable.GradientDrawable) {
+                    android.graphics.drawable.GradientDrawable bg = (android.graphics.drawable.GradientDrawable) mThumbsBarTitle.getBackground();
+                    bg.setColor(0xCC12151E);
+                    bg.setCornerRadius(8 * density);
+                }
+                mThumbsBarTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                mThumbsBarTitle.setMaxWidth((int) (260 * density));
+                mThumbsBarTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                titleParams.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+                titleParams.bottomMargin = (int) (6 * density);
+                mThumbsBarWrapper.addView(mThumbsBarTitle, 0, titleParams);
+            }
+
+            if (mSeekTimePill == null) {
+                mSeekTimePill = new TextView(context);
+                mSeekTimePill.setTextColor(0xFF0E1016);
+                mSeekTimePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                mSeekTimePill.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+                pill.setCornerRadius(12 * density);
+                pill.setColor(Color.WHITE);
+                mSeekTimePill.setBackground(pill);
+                mSeekTimePill.setPadding((int) (10 * density), (int) (2.5f * density), (int) (10 * density), (int) (2.5f * density));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                params.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+                params.topMargin = (int) (-11 * density); // anchored on the bottom edge of the preview
+                mThumbsBarWrapper.addView(mSeekTimePill, params);
+            }
+
+            CharSequence curText = mCurrentTime.getText();
+            long deltaSec = mSeekOriginTimeMs > 0 ? (mCurrentTimeInMs - mSeekOriginTimeMs) / 1000 : 0;
+            if (deltaSec != 0) {
+                String deltaStr;
+                long absSec = Math.abs(deltaSec);
+                String sign = deltaSec > 0 ? "+" : "-";
+                if (absSec < 60) {
+                    deltaStr = sign + absSec + "s";
+                } else {
+                    long mins = absSec / 60;
+                    long secs = absSec % 60;
+                    deltaStr = secs > 0 ? String.format(java.util.Locale.ROOT, "%s%d:%02d", sign, mins, secs) : (sign + mins + "m");
+                }
+                mSeekTimePill.setText(curText + " (" + deltaStr + ")");
+            } else {
+                mSeekTimePill.setText(curText);
+            }
+
+            // Rounded preview with a clean subtle white frame
+            for (int i = 0; i < mThumbsBar.getChildCount(); i++) {
+                View thumb = mThumbsBar.getChildAt(i);
+                if (thumb.getTag(com.liskovsoft.smartyoutubetv2.tv.R.id.gtv_seek_thumb_styled) == null && Build.VERSION.SDK_INT >= 23) {
+                    thumb.setTag(com.liskovsoft.smartyoutubetv2.tv.R.id.gtv_seek_thumb_styled, true);
+                    float radius = 10 * density;
+                    thumb.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                        @Override
+                        public void getOutline(View v, android.graphics.Outline outline) {
+                            outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+                        }
+                    });
+                    thumb.setClipToOutline(true);
+                    android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+                    ring.setCornerRadius(radius);
+                    ring.setStroke(Math.max(2, Math.round(1.5f * density)), 0xE6FFFFFF);
+                    thumb.setForeground(ring);
+                }
+            }
+
+            // Centered on the position, kept on the screen
+            int[] barLocation = new int[2];
+            int[] wrapperLocation = new int[2];
+            mProgressBar.getLocationOnScreen(barLocation);
+            mThumbsBarWrapper.getLocationOnScreen(wrapperLocation);
+            float wrapperLeft = wrapperLocation[0] - mThumbsBarWrapper.getTranslationX();
+            float target = barLocation[0] + mProgressBar.getProgressX();
+            float half = mThumbsBar.getChildCount() > 0 ? mThumbsBar.getChildAt(0).getWidth() / 2f : 0;
+            float min = barLocation[0] + half;
+            float max = barLocation[0] + mProgressBar.getWidth() - half;
+            target = Math.max(min, Math.min(max, target));
+            mThumbsBarWrapper.setTranslationX(target - (wrapperLeft + mThumbsBarWrapper.getWidth() / 2f));
+        }
+
+        private void moveTo(View child, ViewGroup newParent, ViewGroup.LayoutParams params) {
+            if (child.getParent() instanceof ViewGroup) {
+                ((ViewGroup) child.getParent()).removeView(child);
+            }
+            newParent.addView(child, params);
+        }
+
+        /**
+         * The quality (4K/60...) and active speed chip sit inline in the metadata row
+         */
+        void attachModernQualityInfo() {
+            View pills = mDescriptionDock.findViewById(com.liskovsoft.smartyoutubetv2.tv.R.id.gtv_player_pills);
+            if (!(pills instanceof ViewGroup)) {
+                return;
+            }
+            float density = view.getResources().getDisplayMetrics().density;
+            if (mQualityInfo.getParent() != pills) {
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                params.setMarginEnd((int) (6 * density));
+                moveTo(mQualityInfo, (ViewGroup) pills, params);
+                ModernPlayerStyle.stylePill(mQualityInfo);
+            }
+            if (mSpeedPill == null) {
+                mSpeedPill = new TextView(view.getContext());
+                ModernPlayerStyle.stylePill(mSpeedPill);
+                int accent = ModernCardStyle.getAccentColor(view.getContext());
+                mSpeedPill.setTextColor(accent);
+                if (mSpeedPill.getBackground() instanceof android.graphics.drawable.GradientDrawable) {
+                    ((android.graphics.drawable.GradientDrawable) mSpeedPill.getBackground()).setColor(
+                            ModernCardStyle.getAccentDimColor(view.getContext()));
+                }
+                LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                speedParams.setMarginEnd((int) (6 * density));
+                ((ViewGroup) pills).addView(mSpeedPill, speedParams);
+            }
+            updateModernSpeedPill();
+        }
+
+        void updateModernSpeedPill() {
+            if (!mIsModern || mSpeedPill == null) {
+                return;
+            }
+            float speed = mPlayerData.getSpeed();
+            if (Math.abs(speed - 1.0f) < 0.01f || speed <= 0f) {
+                mSpeedPill.setVisibility(View.GONE);
+                return;
+            }
+            String formatted;
+            if (Math.abs(speed - Math.round(speed)) < 0.01f) {
+                formatted = String.format(java.util.Locale.US, "%dx", Math.round(speed));
+            } else if (Math.abs(speed * 10 - Math.round(speed * 10)) < 0.05f) {
+                formatted = String.format(java.util.Locale.US, "%.1fx", speed);
+            } else {
+                formatted = String.format(java.util.Locale.US, "%.2fx", speed);
+            }
+            if (!android.text.TextUtils.equals(mSpeedPill.getText(), formatted)) {
+                mSpeedPill.setText(formatted);
+            }
+            if (mSpeedPill.getVisibility() != View.VISIBLE) {
+                mSpeedPill.setVisibility(View.VISIBLE);
+            }
+        }
+
+        boolean mFocusPlayPauseOnReappear;
+
+        public void focusPlayPause() {
+            mFocusPlayPauseOnReappear = true;
+            setControlsMode(CONTROLS_MODE_FULL);
+            if (mControlsVh != null && mControlsVh.mControlBar != null) {
+                mControlsVh.mControlBar.focusFirstChild();
+                mControlsVh.mControlBar.post(() -> {
+                    mFocusPlayPauseOnReappear = false;
+                    if (mControlsVh != null && mControlsVh.mControlBar != null) {
+                        mControlsVh.mControlBar.focusFirstChild();
+                    }
+                });
+            }
+        }
+
+        // endregion
 
         /**
          * @return The ViewHolder for description.
@@ -585,6 +950,7 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                 return false;
             }
             mInSeek = true;
+            mSeekOriginTimeMs = mCurrentTimeInMs;
             mSeekClient.onSeekStarted();
             mSeekDataProvider = mSeekClient.getPlaybackSeekDataProvider();
             mPositions = mSeekDataProvider != null ? mSeekDataProvider.getSeekPositions() : null;
@@ -625,6 +991,23 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
 
         // MOD: seek ui tweaks
         void setControlsMode(int mode) {
+            if (mIsModern) {
+                boolean full = mode == CONTROLS_MODE_FULL;
+                mControlsVh.view.setVisibility(full ? View.VISIBLE : View.GONE);
+                mModernControlsRow.setVisibility(full ? View.VISIBLE : View.GONE);
+                mSecondaryControlsVh.view.setVisibility(View.GONE);
+                updateModernDescriptionVisibility(full);
+                if (mModernBarHeader != null) {
+                    mModernBarHeader.setVisibility(full ? View.VISIBLE : View.INVISIBLE);
+                }
+                mAdditionalInfo.setVisibility(View.GONE);
+                mThumbsBarWrapper.setVisibility(full ? View.INVISIBLE : View.VISIBLE);
+                if (full) {
+                    mThumbsBar.clearThumbBitmaps();
+                }
+                return;
+            }
+
             switch (mode) {
                 case CONTROLS_MODE_FULL:
                     mControlsVh.view.setVisibility(View.VISIBLE);
@@ -765,8 +1148,12 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
 
         protected void onSetEndingTimeLabel(long remainingTimeMs) {
             remainingTimeMs = applySpeedCorrection(remainingTimeMs);
+            updateModernSpeedPill();
 
-            if (mEndingTime != null) {
+            if (mEndingTime != null && mIsModern) {
+                // Google TV: elapsed / total next to the buttons, the clock shows the ending time
+                mEndingTime.setVisibility(View.GONE);
+            } else if (mEndingTime != null) {
                 if (mPlayerData.isRemainingTimeEnabled()) {
                     formatTime(remainingTimeMs, mTempBuilder);
                     mEndingTime.setText(String.format(mRemainingTimeFormat, mTempBuilder.toString()));
@@ -782,6 +1169,9 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         }
 
         void setQualityInfo(String content) {
+            if (mIsModern) {
+                attachModernQualityInfo();
+            }
             if (content != null) {
                 if (mPlayerData.isQualityInfoEnabled()) {
                     mQualityInfo.setText(content);
@@ -877,6 +1267,13 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         public void onControlSelected(Presenter.ViewHolder itemViewHolder, Object item,
                 ControlBarPresenter.BoundData data) {
             ViewHolder vh = ((BoundData) data).mRowViewHolder;
+            if (vh.mIsModern) {
+                if (item instanceof Action && !(item instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.GroupGapAction)) {
+                    vh.setFocusedActionLabel(((Action) item).getLabel1());
+                } else {
+                    vh.setFocusedActionLabel(null);
+                }
+            }
             if (vh.mSelectedViewHolder != itemViewHolder || vh.mSelectedItem != item) {
                 vh.mSelectedViewHolder = itemViewHolder;
                 vh.mSelectedItem = item;
@@ -1008,7 +1405,12 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
 
             // player controls hidden
             vh.setControlsMode(ViewHolder.CONTROLS_MODE_FULL);
-            vh.mProgressBar.requestFocus();
+            if (vh.mFocusPlayPauseOnReappear && vh.mControlsVh != null && vh.mControlsVh.mControlBar != null) {
+                vh.mFocusPlayPauseOnReappear = false;
+                vh.mControlsVh.mControlBar.focusFirstChild();
+            } else {
+                vh.mProgressBar.requestFocus();
+            }
         }
 
         // MOD: reset player focus
@@ -1017,6 +1419,9 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
     }
 
     private static int getDefaultProgressColor(Context context) {
+        if (ModernCardStyle.isEnabled(context)) {
+            return ModernCardStyle.getAccentColor(context);
+        }
         TypedValue outValue = new TypedValue();
         if (context.getTheme()
                 .resolveAttribute(R.attr.playbackProgressPrimaryColor, outValue, true)) {
@@ -1026,6 +1431,9 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
     }
 
     private static int getDefaultSecondaryProgressColor(Context context) {
+        if (ModernCardStyle.isEnabled(context)) {
+            return 0x66FFFFFF;
+        }
         TypedValue outValue = new TypedValue();
         if (context.getTheme()
                 .resolveAttribute(R.attr.playbackProgressSecondaryColor, outValue, true)) {
@@ -1052,7 +1460,12 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         vh.mProgressBar.setSecondaryProgressColor(mSecondaryProgressColorSet
                 ? mSecondaryProgressColor
                 : getDefaultSecondaryProgressColor(vh.mControlsDock.getContext()));
-        vh.mControlsDock.addView(vh.mControlsVh.view);
+        if (vh.mIsModern) {
+            vh.mControlsDock.addView(vh.mControlsVh.view, new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER_VERTICAL));
+        } else {
+            vh.mControlsDock.addView(vh.mControlsVh.view);
+        }
 
         vh.mSecondaryControlsVh = (ControlBarPresenter.ViewHolder) mSecondaryControlsPresenter
                 .onCreateViewHolder(vh.mSecondaryControlsDock);
@@ -1071,6 +1484,34 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
             });
     }
 
+    /**
+     * Updates video description/metadata and playback timing in place without touching the control bar
+     * or notifying the Leanback RecyclerView (eliminates HUD jumps and focus theft on every track skip).
+     */
+    public void rebindDescriptionInPlace(ViewHolder vh) {
+        if (vh == null || vh.getRow() == null) {
+            return;
+        }
+        PlaybackControlsRow row = (PlaybackControlsRow) vh.getRow();
+        if (row.getItem() == null || (vh.mIsModern && vh.mAudioStageMode)) {
+            vh.mDescriptionDock.setVisibility(View.GONE);
+        } else {
+            vh.mDescriptionDock.setVisibility(View.VISIBLE);
+            if (vh.mDescriptionViewHolder != null && mDescriptionPresenter != null) {
+                mDescriptionPresenter.onBindViewHolder(vh.mDescriptionViewHolder, row.getItem());
+            }
+        }
+        if (row.getImageDrawable() == null) {
+            vh.mImageView.setVisibility(View.GONE);
+        } else {
+            vh.mImageView.setVisibility(View.VISIBLE);
+        }
+        vh.mImageView.setImageDrawable(row.getImageDrawable());
+        vh.setTotalTime(row.getDuration());
+        vh.setCurrentPosition(row.getCurrentPosition());
+        vh.setBufferedPosition(row.getBufferedPosition());
+    }
+
     @Override
     protected void onBindRowViewHolder(RowPresenter.ViewHolder holder, Object item) {
         super.onBindRowViewHolder(holder, item);
@@ -1078,7 +1519,7 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         ViewHolder vh = (ViewHolder) holder;
         PlaybackControlsRow row = (PlaybackControlsRow) vh.getRow();
 
-        if (row.getItem() == null) {
+        if (row.getItem() == null || (vh.mIsModern && vh.mAudioStageMode)) {
             vh.mDescriptionDock.setVisibility(View.GONE);
         } else {
             vh.mDescriptionDock.setVisibility(View.VISIBLE);

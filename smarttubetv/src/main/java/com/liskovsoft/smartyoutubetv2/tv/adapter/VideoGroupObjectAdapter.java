@@ -205,7 +205,7 @@ public class VideoGroupObjectAdapter extends ObjectAdapter {
             // Search for multiple occurrences (e.g. History section)
             for (int i = 0; i < mVideoItems.size(); i++) {
                 Video origin = mVideoItems.get(i);
-                if (origin.equals(video)) {
+                if (origin.equals(video) || (origin.videoId != null && origin.videoId.equals(video.videoId))) {
                     origin.sync(video);
                     notifyItemRangeChanged(i, 1);
                 }
@@ -219,6 +219,15 @@ public class VideoGroupObjectAdapter extends ObjectAdapter {
         return size() == 0;
     }
 
+    public void replaceAll(VideoGroup group) {
+        mVideoItems.clear();
+        mVideoGroups.clear();
+        if (group != null && group.getVideos() != null) {
+            mVideoItems.addAll(group.getVideos());
+            mVideoGroups.add(group);
+        }
+        notifyChanged();
+    }
     private void removeFromGroup(Video video) {
         if (video != null && video.getGroup() != null) {
             video.getGroup().remove(video);

@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.widgets.time;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
@@ -86,7 +87,9 @@ public class EndingTimeView extends TextView implements TickleListener, OnDataCh
         if (getVisibility() == View.VISIBLE) {
             String endingTime = getEndingTime();
 
-            setText(!TextUtils.isEmpty(endingTime) ? String.format("%s %s", Helpers.HOURGLASS, endingTime) : null);
+            // Google TV: "Ends at 11:19"
+            setText(TextUtils.isEmpty(endingTime) ? null : ModernCardStyle.isEnabled(getContext()) ?
+                    getContext().getString(R.string.gtv_ends_at, endingTime) : String.format("%s %s", Helpers.HOURGLASS, endingTime));
 
             //if (endingTime != null) {
             //    // https://stackoverflow.com/questions/5437674/what-unicode-characters-represent-time/9454080

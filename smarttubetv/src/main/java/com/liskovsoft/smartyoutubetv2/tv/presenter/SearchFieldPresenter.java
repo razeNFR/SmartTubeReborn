@@ -8,6 +8,13 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.Drawable;
+import android.util.TypedValue;
+import android.view.Gravity;
+import androidx.core.content.ContextCompat;
+import androidx.core.widget.TextViewCompat;
+import androidx.core.view.ViewCompat;
 
 import androidx.leanback.widget.Presenter;
 
@@ -22,6 +29,14 @@ public class SearchFieldPresenter extends Presenter {
     private static final String TAG = SearchFieldPresenter.class.getSimpleName();
     private int mWidth;
     private int mHeight;
+    private int mModernWidth;
+
+    /**
+     * Google TV: pill like the menu search field
+     */
+    public void setModernLayout(int widthPx) {
+        mModernWidth = widthPx;
+    }
 
     public static class SearchFieldCallback {
         private String mText;
@@ -43,7 +58,11 @@ public class SearchFieldPresenter extends Presenter {
         View contentView = inflater.inflate(R.layout.search_field, parent, false);
 
         EditText editField = contentView.findViewById(R.id.simple_edit_value);
-        ViewUtil.setDimensions(editField, mWidth, -1); // don't do auto height
+        if (mModernWidth > 0) {
+            applyModernStyle(editField);
+        } else {
+            ViewUtil.setDimensions(editField, mWidth, -1); // don't do auto height
+        }
         contentView.setOnFocusChangeListener((v, hasFocus) -> {
             Log.d(TAG, "On edit field focused");
             if (hasFocus) {
@@ -57,6 +76,52 @@ public class SearchFieldPresenter extends Presenter {
         });
 
         return new ViewHolder(contentView);
+    }
+
+    private void applyModernStyle(EditText editField) {
+        Context context = editField.getContext();
+        float density = context.getResources().getDisplayMetrics().density;
+        int accent = com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.getAccentColor(context);
+        int accentDim = com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.getAccentDimColor(context);
+
+        android.graphics.drawable.GradientDrawable focusedBg = new android.graphics.drawable.GradientDrawable();
+        focusedBg.setCornerRadius(22 * density);
+        focusedBg.setColor(0xFF1A1E2B);
+        focusedBg.setStroke(Math.max(2, (int) (2 * density)), accent);
+
+        android.graphics.drawable.GradientDrawable unfocusedBg = new android.graphics.drawable.GradientDrawable();
+        unfocusedBg.setCornerRadius(22 * density);
+        unfocusedBg.setColor(0x18FFFFFF);
+        unfocusedBg.setStroke(Math.max(1, (int) density), accentDim);
+
+        android.graphics.drawable.StateListDrawable bgSelector = new android.graphics.drawable.StateListDrawable();
+        bgSelector.addState(new int[] {android.R.attr.state_focused}, focusedBg);
+        bgSelector.addState(new int[] {}, unfocusedBg);
+
+        ColorStateList textColors = new ColorStateList(
+                new int[][] {new int[] {android.R.attr.state_focused}, new int[] {}},
+                new int[] {0xFFF3F4F6, 0xB3FFFFFF});
+        ColorStateList iconColors = new ColorStateList(
+                new int[][] {new int[] {android.R.attr.state_focused}, new int[] {}},
+                new int[] {accent, 0xB3FFFFFF});
+
+        ViewUtil.setDimensions(editField, mModernWidth, (int) (44 * density));
+        editField.setBackground(bgSelector);
+        ViewCompat.setBackgroundTintList(editField, null);
+        editField.setTextColor(textColors);
+        editField.setHintTextColor(textColors);
+        editField.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        editField.setGravity(Gravity.CENTER_VERTICAL);
+        editField.setPadding((int) (16 * density), 0, (int) (16 * density), 0);
+        editField.setCompoundDrawablePadding((int) (12 * density));
+
+        Drawable icon = ContextCompat.getDrawable(context, R.drawable.ic_gtv_search);
+        if (icon != null) {
+            int size = (int) (20 * density);
+            icon.setBounds(0, 0, size, size);
+            editField.setCompoundDrawablesRelative(icon, null, null, null);
+            TextViewCompat.setCompoundDrawableTintList(editField, iconColors);
+        }
     }
 
     @Override

@@ -370,6 +370,12 @@ public class AutoFrameRateController extends BasePlayerController implements Aut
             return true;
         }
 
+        // Never trigger HDMI framerate switching on YouTube Music audio tracks (static cover / audio-only stage);
+        // keep framerate matching strictly for real music video clips and normal YouTube videos.
+        if (com.liskovsoft.smartyoutubetv2.common.misc.MusicHelper.isAudioStage(getPlayer().getVideo())) {
+            return true;
+        }
+
         // NOTE: Avoid detecting shorts by Video.isShorts. Because this is working only in certain places (e.g. Shorts section).
         return isEmbedPlayer() || getPlayer().getDurationMs() <= SHORTS_DURATION_MIN_MS || isSkipShortsPrefs();
     }

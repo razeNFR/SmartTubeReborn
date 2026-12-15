@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.misc;
 
 import android.content.Context;
+import android.net.Uri;
 import android.util.Pair;
 
 import com.liskovsoft.mediaserviceinterfaces.ContentService;
@@ -10,6 +11,7 @@ import com.liskovsoft.mediaserviceinterfaces.NotificationsService;
 import com.liskovsoft.mediaserviceinterfaces.SignInService;
 import com.liskovsoft.mediaserviceinterfaces.SignInService.OnAccountChange;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaFormat;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
@@ -18,6 +20,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.NotificationState;
 import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
+import com.liskovsoft.sharedutils.okhttp.OkHttpManager;
 import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
@@ -29,16 +32,27 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.LoadingManager;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
+import com.liskovsoft.youtubeapi.music.YtMusicApi;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
 
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import okhttp3.Call;
+import okhttp3.Callback;
+import okhttp3.Request;
+import okhttp3.Response;
 
 public class MediaServiceManager implements OnAccountChange {
     private static final String TAG = MediaServiceManager.class.getSimpleName();
@@ -52,6 +66,25 @@ public class MediaServiceManager implements OnAccountChange {
     private Disposable mRowsAction;
     private Disposable mSubscribedChannelsAction;
     private Disposable mFormatInfoAction;
+    private Disposable mPrefetchAction;
+    private Disposable mPrefetchMusicAction;
+    private Disposable mPreloadAction;
+    private static final long PREFETCH_DELAY_MS = 200;
+    private Video mPrefetchVideo;
+    private String mPrefetchVideoId;
+    private final Runnable mPrefetchFormatInfo = this::prefetchFormatInfoReal;
+    private static final long PRECONNECT_INTERVAL_MS = 30_000;
+    private String mPreconnectHost;
+    private OnDescription mDescriptionListener;
+    private Disposable mDescriptionAction;
+    private static final int DESCRIPTION_CACHE_SIZE = 50;
+    private final Map<String, String> mDescriptionCache = new LinkedHashMap<String, String>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > DESCRIPTION_CACHE_SIZE;
+        }
+    };
+    private long mPreconnectTimeMs;
     private Disposable mPlaylistGroupAction;
     private Disposable mPlaylistInfosAction;
     private Disposable mHistoryAction;
@@ -260,6 +293,251 @@ public class MediaServiceManager implements OnAccountChange {
                 );
     }
 
+    /**
+     * Fetches the format info of the focused video in advance (after a short delay),
+     * so the playback starts almost instantly when the user clicks on it.
+     */
+    public void prefetchFormatInfo(Video item) {
+        Utils.removeCallbacks(mPrefetchFormatInfo);
+
+        if (item == null || !item.hasVideo() || item.isLive || item.isUpcoming) {
+            return;
+        }
+
+        mPrefetchVideo = item;
+        mPrefetchVideoId = item.videoId;
+        Utils.postDelayed(mPrefetchFormatInfo, PREFETCH_DELAY_MS);
+    }
+
+    public interface OnDescription {
+        void onDescription(String videoId, String description);
+    }
+
+    /**
+     * Notified with the description of the focused video (it isn't in the lists).<br/>
+     * Loaded after the prefetch, i.e. only when the user stays on a video.
+     */
+    public void setDescriptionListener(OnDescription listener) {
+        mDescriptionListener = listener;
+    }
+
+    private void loadDescription(String videoId) {
+        if (mDescriptionListener == null || videoId == null) {
+            return;
+        }
+
+        String cached = mDescriptionCache.get(videoId);
+
+        if (cached != null) {
+            mDescriptionListener.onDescription(videoId, cached);
+            return;
+        }
+
+        RxHelper.disposeActions(mDescriptionAction);
+
+        mDescriptionAction = mItemService.getMetadataObserve(videoId)
+                .subscribe(
+                        metadata -> {
+                            String description = metadata != null ? metadata.getDescription() : null;
+                            if (description != null) {
+                                mDescriptionCache.put(videoId, description);
+                                if (mDescriptionListener != null) {
+                                    mDescriptionListener.onDescription(videoId, description);
+                                }
+                            }
+                        },
+                        error -> Log.e(TAG, "loadDescription error: %s", error.getMessage())
+                );
+    }
+
+    private void prefetchFormatInfoReal() {
+        String videoId = mPrefetchVideoId;
+        Video item = mPrefetchVideo;
+
+        if (videoId == null) {
+            return;
+        }
+
+        // Cancel any stale prefetch from a previously focused card so the current card is prefetched immediately
+        RxHelper.disposeActions(mPrefetchAction, mPrefetchMusicAction);
+
+        mPrefetchVideoId = null;
+        mPrefetchVideo = null;
+
+        mPrefetchAction = mItemService.getFormatInfoObserve(videoId)
+                .subscribe(
+                        formatInfo -> {
+                            Log.d(TAG, "Prefetched format info: %s", videoId);
+                            preconnect(formatInfo);
+                            loadDescription(videoId);
+                        },
+                        error -> Log.e(TAG, "prefetchFormatInfo error: %s", error.getMessage())
+                );
+
+        // Prefetch MusicInfo in parallel after the 200ms hover debounce so clicking ANY hovered card
+        // (normal video OR music clip launched from Home/Search) hits RAM cache in 0 ms!
+        if (item != null && !item.isShorts && MusicHelper.getInfo(item) == null) {
+            mPrefetchMusicAction = RxHelper.fromCallable(() -> {
+                        YtMusicApi.MusicInfo info = MusicHelper.loadInfoFast(item);
+                        return info != null ? info : Boolean.FALSE;
+                    })
+                    .subscribe(
+                            res -> {
+                                if (MusicHelper.isAudioSwapped(item)) {
+                                    String audioId = MusicHelper.getPlayedId(item);
+                                    if (audioId != null && !audioId.equals(videoId)) {
+                                        mItemService.getFormatInfoObserve(audioId)
+                                                .subscribe(this::preconnect, err -> {});
+                                    }
+                                }
+                            },
+                            error -> Log.d(TAG, "prefetchMusicInfo error: %s", error.getMessage())
+                    );
+        }
+    }
+
+    /**
+     * Immediately starts fetching FormatInfo + preconnecting in the background
+     * while PlaybackActivity and SimpleExoPlayer are still initializing.
+     */
+    public void preloadFormatInfo(Video item) {
+        if (item == null || item.videoId == null) {
+            return;
+        }
+
+        Utils.removeCallbacks(mPrefetchFormatInfo);
+        RxHelper.disposeActions(mPreloadAction);
+
+        String targetId = MusicHelper.isAudioSwapped(item) ? MusicHelper.getPlayedId(item) : item.videoId;
+        if (targetId == null) {
+            targetId = item.videoId;
+        }
+
+        mPreloadAction = mItemService.getFormatInfoObserve(targetId)
+                .subscribe(
+                        this::preconnect,
+                        error -> Log.e(TAG, "preloadFormatInfo error: %s", error.getMessage())
+                );
+    }
+
+    /**
+     * Opens the connection (TCP + TLS / QUIC) to the video server in advance, like the official app does,
+     * so the first media request doesn't pay for the handshake.
+     * Supports SABR, direct DASH adaptive formats, DASH manifest URL, and HLS manifest URL.
+     */
+    public void preconnect(MediaItemFormatInfo formatInfo) {
+        String url = extractMediaHostUrl(formatInfo);
+        String host = url != null ? Uri.parse(url).getHost() : null;
+
+        if (host == null) {
+            return;
+        }
+
+        long nowMs = System.currentTimeMillis();
+
+        if (host.equals(mPreconnectHost) && nowMs - mPreconnectTimeMs < PRECONNECT_INTERVAL_MS) {
+            return;
+        }
+
+        mPreconnectHost = host;
+        mPreconnectTimeMs = nowMs;
+
+        preconnectHost(host);
+    }
+
+    @Nullable
+    private static String extractMediaHostUrl(@Nullable MediaItemFormatInfo formatInfo) {
+        if (formatInfo == null) {
+            return null;
+        }
+        if (formatInfo.getAdaptiveFormats() != null) {
+            for (MediaFormat f : formatInfo.getAdaptiveFormats()) {
+                if (f != null && f.getUrl() != null && !f.getUrl().isEmpty()) {
+                    return f.getUrl();
+                }
+            }
+        }
+        if (formatInfo.getServerAbrStreamingUrl() != null) {
+            return formatInfo.getServerAbrStreamingUrl();
+        }
+        if (formatInfo.getDashManifestUrl() != null) {
+            return formatInfo.getDashManifestUrl();
+        }
+        return formatInfo.getHlsManifestUrl();
+    }
+
+    public void preconnectHost(@Nullable String host) {
+        if (host == null || host.isEmpty()) {
+            return;
+        }
+        String generate204Url = "https://" + host + "/generate_204";
+
+        Request request = new Request.Builder().url(generate204Url).head().build();
+        OkHttpManager.instance().getClient().newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.d(TAG, "Preconnect error (%s): %s", host, e.getMessage());
+            }
+
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) {
+                response.close();
+            }
+        });
+
+        preconnectCronet(generate204Url);
+    }
+
+    private static final java.util.concurrent.Executor PRECONNECT_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "cronet-preconnect");
+                t.setDaemon(true);
+                return t;
+            });
+
+    private void preconnectCronet(String url) {
+        try {
+            Context context = com.liskovsoft.sharedutils.prefs.GlobalPreferences.sInstance != null
+                    ? com.liskovsoft.sharedutils.prefs.GlobalPreferences.sInstance.getContext() : null;
+            if (context == null) {
+                return;
+            }
+            org.chromium.net.CronetEngine engine = com.liskovsoft.sharedutils.cronet.CronetManager.getEngine(context);
+            if (engine == null) {
+                return;
+            }
+            final java.nio.ByteBuffer drainBuf = java.nio.ByteBuffer.allocateDirect(64);
+            engine.newUrlRequestBuilder(url, new org.chromium.net.UrlRequest.Callback() {
+                @Override
+                public void onRedirectReceived(org.chromium.net.UrlRequest request, org.chromium.net.UrlResponseInfo info, String newLocationUrl) {
+                    request.followRedirect();
+                }
+
+                @Override
+                public void onResponseStarted(org.chromium.net.UrlRequest request, org.chromium.net.UrlResponseInfo info) {
+                    // Drain cleanly to onSucceeded() so Cronet returns the warm QUIC/H2 socket to its pool instead of aborting it
+                    drainBuf.clear();
+                    request.read(drainBuf);
+                }
+
+                @Override
+                public void onReadCompleted(org.chromium.net.UrlRequest request, org.chromium.net.UrlResponseInfo info, java.nio.ByteBuffer byteBuffer) {
+                    byteBuffer.clear();
+                    request.read(byteBuffer);
+                }
+
+                @Override
+                public void onSucceeded(org.chromium.net.UrlRequest request, org.chromium.net.UrlResponseInfo info) {
+                }
+
+                @Override
+                public void onFailed(org.chromium.net.UrlRequest request, org.chromium.net.UrlResponseInfo info, org.chromium.net.CronetException error) {
+                }
+            }, PRECONNECT_EXECUTOR).setHttpMethod("HEAD").build().start();
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void loadPlaylists(Video item, OnMediaGroup onPlaylistGroup) {
         if (item == null) {
             return;
@@ -374,19 +652,48 @@ public class MediaServiceManager implements OnAccountChange {
     }
 
     public void updateHistory(Video video, long positionMs) {
-        if (video == null || RxHelper.isAnyActionRunning(mHistoryAction)) {
+        updateHistory(video, positionMs, MusicHelper.getActiveMusicSlot());
+    }
+
+    public void updateHistory(Video video, long positionMs, @Nullable String expectedMusicSlot) {
+        if (video == null) {
+            return;
+        }
+
+        final float posSec = positionMs / 1_000f;
+
+        // Songs and official music videos: report strictly through YouTube Music (WEB_REMIX) and never to classic YouTube TV watchtime
+        if (MusicHelper.isMusic(video)) {
+            final String musicId = MusicHelper.getMusicHistoryId(video);
+            RxHelper.runAsyncUser(() -> YtMusicApi.reportMusicPlayback(musicId, posSec, expectedMusicSlot));
+            return;
+        }
+
+        if (RxHelper.isAnyActionRunning(mHistoryAction)) {
             return;
         }
 
         RxHelper.disposeActions(mHistoryAction);
 
-        Observable<Void> historyObservable;
+        Observable<Void> historyObservable = RxHelper.fromRunnable(() -> {
+            // Resolve pending UGC category or unclassified items before touching classic YouTube history
+            if (MusicHelper.isPendingUgcCategory(video)) {
+                YtMusicApi.resolveUgcCategoryIfNeeded(video.videoId);
+            } else if (MusicHelper.getInfo(video) == null && !video.isLive && !video.isUpcoming && !video.isShorts) {
+                MusicHelper.loadInfo(video);
+            }
 
-        if (video.mediaItem != null) {
-            historyObservable = mItemService.updateHistoryPositionObserve(video.mediaItem, positionMs / 1_000f);
-        } else { // video launched form ATV channels
-            historyObservable = mItemService.updateHistoryPositionObserve(video.videoId, positionMs / 1_000f);
-        }
+            if (MusicHelper.isMusic(video)) {
+                YtMusicApi.reportMusicPlayback(MusicHelper.getMusicHistoryId(video), posSec, expectedMusicSlot);
+                return;
+            }
+
+            if (video.mediaItem != null) {
+                mItemService.updateHistoryPosition(video.mediaItem, posSec);
+            } else { // video launched from ATV channels
+                mItemService.updateHistoryPosition(video.videoId, posSec);
+            }
+        });
 
         mHistoryAction = RxHelper.execute(historyObservable, error -> setHistoryBroken(true), () -> setHistoryBroken(false));
     }

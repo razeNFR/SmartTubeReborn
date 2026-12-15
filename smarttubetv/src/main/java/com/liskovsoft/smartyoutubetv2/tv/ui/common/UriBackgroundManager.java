@@ -18,6 +18,8 @@ import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.gtv.GtvBackground;
 
 public class UriBackgroundManager {
     private static final String TAG = UriBackgroundManager.class.getSimpleName();
@@ -41,7 +43,9 @@ public class UriBackgroundManager {
     private void prepareBackgroundManager() {
         mBackgroundManager = BackgroundManager.getInstance(mActivity);
         mBackgroundManager.attach(mActivity.getWindow());
-        mDefaultBackground = ContextCompat.getDrawable(mActivity, Helpers.getThemeAttr(mActivity, R.attr.shelfBackground));
+        // Google TV: dark page with a halo of the accent color
+        mDefaultBackground = ModernCardStyle.isEnabled(mActivity) ? GtvBackground.create(mActivity) :
+                ContextCompat.getDrawable(mActivity, Helpers.getThemeAttr(mActivity, R.attr.shelfBackground));
         mBackgroundTask = new UpdateBackgroundTask();
         mMetrics = new DisplayMetrics();
         mActivity.getWindowManager().getDefaultDisplay().getMetrics(mMetrics);
@@ -120,8 +124,12 @@ public class UriBackgroundManager {
             return;
         }
 
-        int width = mMetrics.widthPixels;
-        int height = mMetrics.heightPixels;
+        if (mBackgroundManager == null || !com.liskovsoft.smartyoutubetv2.common.utils.Utils.checkActivity(mActivity)) {
+            return;
+        }
+
+        int width = Math.min(mMetrics.widthPixels, 1280);
+        int height = Math.min(mMetrics.heightPixels, 720);
 
         RequestOptions options = ViewUtil.glideOptions()
                 .centerCrop()
@@ -136,7 +144,9 @@ public class UriBackgroundManager {
                     public void onResourceReady(
                             @NonNull Bitmap resource,
                             Transition<? super Bitmap> transition) {
-                        mBackgroundManager.setBitmap(resource);
+                        if (mBackgroundManager != null && com.liskovsoft.smartyoutubetv2.common.utils.Utils.checkActivity(mActivity)) {
+                            mBackgroundManager.setBitmap(resource);
+                        }
                     }
                 });
     }

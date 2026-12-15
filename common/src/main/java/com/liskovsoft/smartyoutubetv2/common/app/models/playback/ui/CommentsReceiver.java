@@ -21,4 +21,10 @@ public interface CommentsReceiver {
     void onFinish(Backup backup);
     String getLoadingMessage();
     String getErrorMessage();
+    /**
+     * The comment whose replies are shown, null for the video comments
+     */
+    default CommentItem getParentComment() {
+        return null;
+    }
 }

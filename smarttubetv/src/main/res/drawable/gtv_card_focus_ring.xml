@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google TV: focus ring around the card thumbnail -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="@dimen/gtv_card_corner_radius" />
+    <stroke
+        android:width="@dimen/gtv_card_focus_ring_width"
+        android:color="@color/gtv_accent" />
+</shape>

@@ -33,7 +33,7 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
     private final SidebarService mSidebarService;
     private final MediaServiceData mMediaServiceData;
     private boolean mRestartApp;
-    private final Runnable mOnFinish = () -> {
+    final Runnable mOnFinish = () -> {
         if (mRestartApp) {
             mRestartApp = false;
             MessageHelpers.showLongMessage(getContext(), R.string.msg_restart_app);
@@ -84,7 +84,7 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.showDialog(getContext().getString(R.string.settings_player), mOnFinish);
     }
 
-    private void appendOKButtonCategory(AppDialogPresenter settingsPresenter) {
+    void appendOKButtonCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(
@@ -111,7 +111,7 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
     }
 
     @SuppressLint("StringFormatMatches")
-    private void appendUIAutoHideCategory(AppDialogPresenter settingsPresenter) {
+    void appendUIAutoHideCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(
@@ -130,37 +130,37 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.player_ui_hide_behavior), options);
     }
 
-    private void appendVideoBufferCategory(AppDialogPresenter settingsPresenter) {
+    void appendVideoBufferCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createVideoBufferCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendVideoPresetsCategory(AppDialogPresenter settingsPresenter) {
+    void appendVideoPresetsCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createVideoPresetsCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendVideoZoomCategory(AppDialogPresenter settingsPresenter) {
+    void appendVideoZoomCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createVideoZoomCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendAudioLanguageCategory(AppDialogPresenter settingsPresenter) {
+    void appendAudioLanguageCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createAudioLanguageCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendAudioDelayCategory(AppDialogPresenter settingsPresenter) {
+    void appendAudioDelayCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createAudioDelayCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendMasterVolumeCategory(AppDialogPresenter settingsPresenter) {
+    void appendMasterVolumeCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createAudioVolumeCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendSeekingPreviewCategory(AppDialogPresenter settingsPresenter) {
+    void appendSeekingPreviewCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -176,13 +176,13 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.player_seek_preview), options);
     }
 
-    private void appendRememberSpeedCategory(AppDialogPresenter settingsPresenter) {
+    void appendRememberSpeedCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createRememberSpeedCategory(getContext());
 
         settingsPresenter.appendRadioCategory(category.title, category.options);
     }
 
-    private void appendVideoSpeedCategory(AppDialogPresenter settingsPresenter) {
+    void appendVideoSpeedCategory(AppDialogPresenter settingsPresenter) {
         settingsPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.video_speed), optionItem -> {
             AppDialogPresenter settingsPresenter2 = AppDialogPresenter.instance(getContext());
             settingsPresenter2.appendCategory(AppDialogUtil.createSpeedListCategory(getContext(), null));
@@ -192,13 +192,13 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         }));
     }
 
-    private void appendScreenOffTimeoutCategory(AppDialogPresenter settingsPresenter) {
+    void appendScreenOffTimeoutCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createPlayerScreenOffTimeoutCategory(getContext(), null);
 
         settingsPresenter.appendRadioCategory(category.title, category.options);
     }
 
-    private void appendPlayerButtonsCategory(AppDialogPresenter settingsPresenter) {
+    void appendPlayerButtonsCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -242,7 +242,7 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.player_buttons), options);
     }
 
-    private void appendSeekTypeCategory(AppDialogPresenter settingsPresenter) {
+    void appendSeekTypeCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(getContext().getString(R.string.player_seek_regular),
@@ -269,7 +269,7 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.player_seek_type), options);
     }
 
-    private void appendEndingTimeCategory(AppDialogPresenter settingsPresenter) {
+    void appendEndingTimeCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(getContext().getString(R.string.option_disabled),
@@ -296,7 +296,7 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.player_show_ending_time), options);
     }
 
-    private void appendPixelRatioCategory(AppDialogPresenter settingsPresenter) {
+    void appendPixelRatioCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         ArrayList<Pair<String, Float>> pairs = new ArrayList<>();
@@ -318,17 +318,17 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.player_pixel_ratio), options);
     }
 
-    private void appendPlaybackModeCategory(AppDialogPresenter settingsPresenter) {
+    void appendPlaybackModeCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createPlaybackModeCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendNetworkEngineCategory(AppDialogPresenter settingsPresenter) {
+    void appendNetworkEngineCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createNetworkEngineCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendPlayerExitCategory(AppDialogPresenter settingsPresenter) {
+    void appendPlayerExitCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         for (int[] pair : new int[][] {
@@ -342,12 +342,12 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.player_exit_shortcut), options);
     }
 
-    private void appendSleepTimerCategory(AppDialogPresenter settingsPresenter) {
+    void appendSleepTimerCategory(AppDialogPresenter settingsPresenter) {
         OptionCategory category = AppDialogUtil.createSleepTimerCategory(getContext());
         settingsPresenter.appendCategory(category);
     }
 
-    private void appendMiscCategory(AppDialogPresenter settingsPresenter) {
+    void appendMiscCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(getContext().getString(R.string.suggestions_horizontally_scrolled),
@@ -490,7 +490,7 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.player_other), options);
     }
 
-    private void appendDeveloperCategory(AppDialogPresenter settingsPresenter) {
+    void appendDeveloperCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         options.add(UiOptionItem.from(getContext().getString(R.string.playback_notifications_fix),

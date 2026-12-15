@@ -1,5 +1,11 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.widgets.chat;
 
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
+import androidx.core.content.ContextCompat;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.Spanned;
+import android.text.SpannableStringBuilder;
 import android.content.Context;
 import android.text.TextUtils;
 
@@ -58,6 +64,58 @@ public class ChatItemMessage implements IMessage {
         return message;
     }
 
+    /**
+     * Google TV comments: "name · date", the text, then "likes   replies ›"
+     */
+    public static ChatItemMessage fromModern(Context context, CommentItem commentItem, boolean isParent) {
+        ChatItemMessage message = new ChatItemMessage();
+        message.mId = commentItem.getId();
+        if (commentItem.getMessage() != null && !commentItem.getMessage().trim().isEmpty()) {
+            int secondary = ContextCompat.getColor(context, R.color.gtv_text_secondary);
+            int accent = com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle.getAccentColor(context);
+
+            SpannableStringBuilder text = new SpannableStringBuilder();
+            text.append(Utils.bold(commentItem.getAuthorName() != null ? commentItem.getAuthorName() : ""));
+            if (commentItem.getPublishedDate() != null) {
+                int start = text.length();
+                text.append("  \u00B7  ").append(commentItem.getPublishedDate());
+                text.setSpan(new ForegroundColorSpan(secondary), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new RelativeSizeSpan(0.9f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            text.append("\n").append(Utils.createSmallNewLine()).append(commentItem.getMessage());
+
+            CharSequence likes = commentItem.getLikeCount() != null ? String.format("%s %s", Helpers.THUMB_UP, commentItem.getLikeCount()) : null;
+            CharSequence liked = commentItem.isLiked() ? context.getString(R.string.you_liked) : null;
+            String replies = isParent ? null : commentItem.getReplyCount();
+            if (likes != null || liked != null || replies != null) {
+                text.append("\n").append(Utils.createSmallNewLine());
+                int start = text.length();
+                if (likes != null) {
+                    text.append(likes);
+                }
+                if (liked != null) {
+                    text.append(text.length() > start ? "   " : "").append(liked);
+                }
+                text.setSpan(new ForegroundColorSpan(secondary), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (replies != null) {
+                    if (text.length() > start) {
+                        text.append("   ");
+                    }
+                    int repliesStart = text.length();
+                    text.append("\uD83D\uDCAC ").append(replies).append("  \u203A");
+                    text.setSpan(new ForegroundColorSpan(accent), repliesStart, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                text.setSpan(new RelativeSizeSpan(0.9f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            message.mText = text;
+        }
+        message.mAuthor = ChatItemAuthor.from(commentItem);
+        message.mCreatedAt = new Date();
+        message.mCommentItem = commentItem;
+
+        return message;
+    }
+
     public static List<ChatItemMessage> fromSplit(Context context, CommentItem commentItem) {
         if (shouldSplit(commentItem)) {
             List<String> comments = Helpers.splitStringBySize(commentItem.getMessage(), getRealMaxLen(commentItem.getMessage()));
@@ -66,7 +124,7 @@ public class ChatItemMessage implements IMessage {
                 String prefix = i > 0 ? "..." : "";
                 String postfix = i < (comments.size() - 1) ? "..." : "";
                 String comment = prefix + comments.get(i) + postfix;
-                result.add(from(context, new CommentItem() {
+                result.add(fromAny(context, new CommentItem() {
                     public String getId() {
                         return String.valueOf(comment.hashCode());
                     }
@@ -112,7 +170,14 @@ public class ChatItemMessage implements IMessage {
             return result;
         }
 
-        return Collections.singletonList(from(context, commentItem));
+        return Collections.singletonList(fromAny(context, commentItem));
+    }
+
+    /**
+     * Modern format with the Google TV theme
+     */
+    public static ChatItemMessage fromAny(Context context, CommentItem commentItem) {
+        return ModernCardStyle.isEnabled(context) ? fromModern(context, commentItem, false) : from(context, commentItem);
     }
 
     public static boolean shouldSplit(CommentItem commentItem) {

@@ -2,8 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
 import android.annotation.SuppressLint;
 
-import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrBackoffError;
-import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrReloadPlayerError;
+import com.google.android.exoplayer2.source.sabr.parser.exceptions.ReloadPlayerResponseError;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
@@ -24,11 +23,11 @@ import java.util.List;
 public class ErrorFixerController extends BasePlayerController implements OnLongBuffering {
     private static final String TAG = ErrorFixerController.class.getSimpleName();
     private static final long STREAM_END_THRESHOLD_MS = 180_000;
-    private static final int MAX_SABR_ERROR_FIX_ATTEMPTS = 3;
+    private static final int MAX_RELOAD_PLAYER_RESPONSE_ATTEMPTS = 3;
     private final BufferingDetector mBufferingDetector = new BufferingDetector(this);
     private VideoLoaderController mVideoLoaderController;
-    private String mSabrErrorFixVideoId;
-    private int mSabrErrorFixAttempts;
+    private String mReloadPlayerResponseVideoId;
+    private int mReloadPlayerResponseAttempts;
 
     @Override
     public void onInit() {
@@ -99,7 +98,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
     @Override
     public void onPlay() {
         mBufferingDetector.onStopBuffering();
-        mSabrErrorFixAttempts = 0;
+        mReloadPlayerResponseAttempts = 0;
     }
 
     @Override
@@ -135,11 +134,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
             return;
         }
 
-        if (applySabrReloadPlayerAction(error)) {
-            return;
-        }
-
-        if (applySabrBackoffAction(error)) {
+        if (applyReloadPlayerResponseAction(error)) {
             return;
         }
 
@@ -149,30 +144,25 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
     /**
      * SABR server sent ReloadPlayerResponse. It won't send any media until the player response is re-fetched with the token.
      */
-    private boolean applySabrReloadPlayerAction(Throwable error) {
-        SabrReloadPlayerError reloadError = null;
+    private boolean applyReloadPlayerResponseAction(Throwable error) {
+        ReloadPlayerResponseError reloadError = findReloadPlayerResponseError(error);
         Video video = getVideo();
-
-        Throwable cause = error.getCause();
-        if (cause instanceof SabrReloadPlayerError) {
-            reloadError = (SabrReloadPlayerError) cause;
-        }
 
         if (reloadError == null || video == null) {
             return false;
         }
 
-        if (!Helpers.equals(video.videoId, mSabrErrorFixVideoId)) {
-            mSabrErrorFixVideoId = video.videoId;
-            mSabrErrorFixAttempts = 0;
+        if (!Helpers.equals(video.videoId, mReloadPlayerResponseVideoId)) {
+            mReloadPlayerResponseVideoId = video.videoId;
+            mReloadPlayerResponseAttempts = 0;
         }
 
         // Reload doesn't help. Fallback to the common error handling (switch the client).
-        if (++mSabrErrorFixAttempts > MAX_SABR_ERROR_FIX_ATTEMPTS) {
+        if (++mReloadPlayerResponseAttempts > MAX_RELOAD_PLAYER_RESPONSE_ATTEMPTS) {
             return false;
         }
 
-        String reloadMsg = String.format("SABR requested player response reload. Attempt: %s", mSabrErrorFixAttempts);
+        String reloadMsg = String.format("SABR requested player response reload. Attempt: %s", mReloadPlayerResponseAttempts);
         Log.e(TAG, reloadMsg);
         MessageHelpers.showLongMessage(getContext(), reloadMsg);
 
@@ -182,41 +172,16 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
         return true;
     }
 
-    /**
-     * The server told us to back off, honor it instead of re-requesting
-     * immediately - otherwise we burn exactly the waiting period the server asked for.
-     */
-    private boolean applySabrBackoffAction(Throwable error) {
-        SabrBackoffError backoffError = null;
-        Video video = getVideo();
+    private static ReloadPlayerResponseError findReloadPlayerResponseError(Throwable error) {
+        while (error != null) {
+            if (error instanceof ReloadPlayerResponseError) {
+                return (ReloadPlayerResponseError) error;
+            }
 
-        Throwable cause = error.getCause();
-        if (cause instanceof SabrBackoffError) {
-            backoffError = (SabrBackoffError) cause;
+            error = error.getCause();
         }
 
-        if (backoffError == null || video == null) {
-            return false;
-        }
-
-        if (!Helpers.equals(video.videoId, mSabrErrorFixVideoId)) {
-            mSabrErrorFixVideoId = video.videoId;
-            mSabrErrorFixAttempts = 0;
-        }
-
-        // Reload doesn't help. Fallback to the common error handling (switch the client).
-        if (++mSabrErrorFixAttempts > MAX_SABR_ERROR_FIX_ATTEMPTS) {
-            return false;
-        }
-
-        String reloadMsg = String.format("SABR requested back off action. Attempt: %s", mSabrErrorFixAttempts);
-        Log.e(TAG, reloadMsg);
-        MessageHelpers.showLongMessage(getContext(), reloadMsg);
-
-        // SABR may hang if the server issues a high backoffTime
-        mVideoLoaderController.restartEngine();
-
-        return true;
+        return null;
     }
 
     private void applyEngineErrorAction(int type, int rendererIndex, Throwable error) {

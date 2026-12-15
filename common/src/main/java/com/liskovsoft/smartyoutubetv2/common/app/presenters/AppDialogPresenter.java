@@ -167,6 +167,16 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
         return isDialogShown() && isTypeComments();
     }
 
+    /**
+     * Removes the categories appended since the last {@link #showDialog} and returns them.<br/>
+     * Used to pick single options out of an existing settings list (grouped settings).
+     */
+    public List<OptionCategory> takeCategories() {
+        List<OptionCategory> result = mCategories;
+        mCategories = new ArrayList<>();
+        return result;
+    }
+
     public void appendCategory(OptionCategory category) {
         mCategories.add(category);
     }

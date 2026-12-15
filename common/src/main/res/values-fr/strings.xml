@@ -701,6 +701,8 @@
   <string name="card_preview_muted">Vidéo sans son</string>
   <string name="card_preview_full">Vidéo avec son</string>
   <string name="card_preview">Aperçus des tuiles</string>
+  <string name="card_preview_hero_full">Aperçu dans le hero, avec son</string>
+  <string name="card_preview_hero_muted">Aperçu dans le hero, sans son</string>
   <string name="card_unlocalized_titles">Titres originals des tuiles</string>
   <string name="search_exit_shortcut">Quitter la recherche</string>
   <string name="original_lang">Original</string>
@@ -743,9 +745,28 @@
   <string name="player_unexpected_error">Erreur de lecture inattendue</string>
   <string name="remove_from_search_history">Supprimer de l\'historique de recherche</string>
   <string name="color_scheme_dark_blue_oled">Bleu foncé (OLED)</string>
+  <string name="color_scheme_google_tv">Google TV</string>
   <string name="enable_conscrypt">Activer Conscrypt</string>
   <string name="enable_conscrypt_desc">Améliore la compatibilité HTTPS, TLS et VPN sur certains appareils, mais peut occasionnellement provoquer des problèmes de lecture ou ralentir les performances réseau</string>
   <string name="network_settings">Paramètres réseau</string>
   <string name="comments_disabled">Les commentaires sont désactivés pour cette vidéo</string>
   <string name="remove_video_to_watch_later">Supprimer de \"À regarder plus tard\"</string>
+  <string name="accent_color">Couleur d\'accentuation</string>
+  <string name="accent_reborn_red">Rouge Reborn (Phénix)</string>
+  <string name="accent_celestial_blue">Bleu Céleste</string>
+  <string name="accent_solar_amber">Ambre Solaire</string>
+  <string name="accent_emerald_green">Vert Émeraude</string>
+  <string name="accent_neon_purple">Violet Néon</string>
+  <string name="accent_coral_pink">Rose Corail</string>
+  <string name="accent_pure_white">Blanc Pur</string>
+  <string name="continue_watching">Continuer à regarder</string>
+  <string name="clear_watch_progress">Effacer la progression</string>
+  <string name="watch_progress_cleared">Progression effacée</string>
+  <string name="clear_watch_progress_week">Nettoyer Continuer à regarder (&gt; 7 jours)</string>
+  <string name="watch_progress_week_cleared">%d vidéo(s) de plus de 7 jours retirée(s)</string>
+  <string name="watch_progress_week_empty">Aucune vidéo de plus de 7 jours à nettoyer</string>
+  <string name="restart_app_prompt">Redémarrer l\'application maintenant pour appliquer la couleur\?</string>
+  <string name="yes">Oui</string>
+  <string name="no">Non</string>
+    <string name="music_mini_player_setting">Mini-lecteur YouTube Music</string>
 </resources>

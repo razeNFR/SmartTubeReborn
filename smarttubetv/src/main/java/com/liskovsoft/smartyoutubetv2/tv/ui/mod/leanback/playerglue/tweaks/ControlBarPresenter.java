@@ -18,6 +18,7 @@ import android.util.SparseArray;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 import androidx.leanback.R;
 import androidx.leanback.widget.Action;
 import androidx.leanback.widget.ObjectAdapter;
@@ -34,7 +35,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.tooltips.Con
 class ControlBarPresenter extends Presenter {
 
     // MOD: increase player's controls number. Origin: 7. Leanback version 1.0.0
-    static final int MAX_CONTROLS = 12;
+    static final int MAX_CONTROLS = 16; // Google TV row: 13 (groups, spacers and More)
 
     /**
      * The data type expected by this presenter.
@@ -95,7 +96,10 @@ class ControlBarPresenter extends Presenter {
             if (mControlBar == null) {
                 throw new IllegalStateException("Couldn't find control_bar");
             }
-            mControlBar.setDefaultFocusToMiddle(mDefaultFocusToMiddle);
+            // Google TV: play/pause is the first button
+            mControlBar.setDefaultFocusToMiddle(mDefaultFocusToMiddle && !ModernCardStyle.isEnabled(rootView.getContext()));
+            mControlBar.setClipChildren(false);
+            mControlBar.setClipToPadding(false);
             mControlBar.setFocusRecovery(mFocusRecovery);
             mControlBar.setSharedFocusEnabled(mIsSharedFocusEnabled);
             mControlBar.setOnChildFocusedListener(new ControlBar.OnChildFocusedListener() {
@@ -125,7 +129,12 @@ class ControlBarPresenter extends Presenter {
                 public void onItemRangeChanged(int positionStart, int itemCount) {
                     if (mAdapter == getDisplayedAdapter()) {
                         for (int i = 0; i < itemCount; i++) {
-                            bindControlToAction(positionStart + i, mPresenter);
+                            int pos = positionStart + i;
+                            bindControlToAction(pos, mPresenter);
+                            Presenter.ViewHolder childVh = mViewHolders.get(pos);
+                            if (childVh != null && childVh.view.hasFocus() && mOnControlSelectedListener != null) {
+                                mOnControlSelectedListener.onControlSelected(childVh, getDisplayedAdapter().get(pos), mData);
+                            }
                         }
                     }
                 }
@@ -157,7 +166,32 @@ class ControlBarPresenter extends Presenter {
                     position++) {
                 bindControlToAction(position, adapter, presenter);
             }
-            mControlBar.setChildMarginFromCenter(
+            // Google TV: plain row, the buttons have their own gaps and fill the dock width
+            boolean isModern = ModernCardStyle.isEnabled(mControlBar.getContext());
+            if (isModern) {
+                mControlBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                if (mControlsContainer != null && mControlsContainer.getLayoutParams() != null) {
+                    mControlsContainer.getLayoutParams().width = ViewGroup.LayoutParams.MATCH_PARENT;
+                    if (mControlsContainer.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {
+                        ((android.widget.FrameLayout.LayoutParams) mControlsContainer.getLayoutParams()).gravity = android.view.Gravity.CENTER_VERTICAL;
+                    }
+                }
+                if (mControlBar.getLayoutParams() != null) {
+                    mControlBar.getLayoutParams().width = ViewGroup.LayoutParams.MATCH_PARENT;
+                    if (mControlBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) mControlBar.getLayoutParams();
+                        lp.topMargin = 0;
+                        lp.bottomMargin = 0;
+                    }
+                    if (mControlBar.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {
+                        ((android.widget.FrameLayout.LayoutParams) mControlBar.getLayoutParams()).gravity = android.view.Gravity.CENTER_VERTICAL;
+                    } else if (mControlBar.getLayoutParams() instanceof android.widget.LinearLayout.LayoutParams) {
+                        ((android.widget.LinearLayout.LayoutParams) mControlBar.getLayoutParams()).gravity = android.view.Gravity.CENTER_VERTICAL;
+                    }
+                    mControlBar.requestLayout();
+                }
+            }
+            mControlBar.setChildMarginFromCenter(isModern ? 0 :
                     getChildMarginFromCenter(mControlBar.getContext(), adapterSize));
         }
 
@@ -289,15 +323,24 @@ class ControlBarPresenter extends Presenter {
     public void onBindViewHolder(Presenter.ViewHolder holder, Object item) {
         ViewHolder vh = (ViewHolder) holder;
         BoundData data = (BoundData) item;
-        if (vh.mAdapter != data.adapter) {
+        boolean adapterChanged = vh.mAdapter != data.adapter;
+        if (adapterChanged) {
+            if (vh.mAdapter != null) {
+                vh.mAdapter.unregisterObserver(vh.mDataObserver);
+            }
             vh.mAdapter = data.adapter;
             if (vh.mAdapter != null) {
                 vh.mAdapter.registerObserver(vh.mDataObserver);
             }
         }
+        boolean presenterChanged = vh.mPresenter != data.presenter;
         vh.mPresenter = data.presenter;
         vh.mData = data;
-        vh.showControls(vh.mPresenter);
+        // Skip full control-bar rebuild on metadata-only row rebinds so buttons & focus never jump or flicker.
+        // Action additions/updates are already driven incrementally by mDataObserver.
+        if (adapterChanged || presenterChanged || vh.mControlBar.getChildCount() == 0) {
+            vh.showControls(vh.mPresenter);
+        }
     }
 
     @Override

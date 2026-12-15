@@ -182,6 +182,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         }
 
         appendReturnToBackgroundVideoButton();
+        appendClearProgressButton();
 
         for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
             MenuAction menuAction = mMenuMapping.get(menuItem);
@@ -203,6 +204,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         }
 
         appendReturnToBackgroundVideoButton();
+        appendClearProgressButton();
 
         for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
             MenuAction menuAction = mMenuMapping.get(menuItem);
@@ -215,6 +217,64 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             String title = mVideo != null ? mVideo.getTitle() : null;
             mDialogPresenter.showDialog(title);
         }
+    }
+
+    private void appendClearProgressButton() {
+        if (mVideo == null || mVideo.videoId == null) {
+            return;
+        }
+
+        VideoStateService stateService = VideoStateService.instance(getContext());
+        State state = stateService.getByVideoId(mVideo.videoId);
+        if (mVideo.percentWatched <= 0 && (state == null || state.positionMs <= 0)) {
+            return;
+        }
+
+        mDialogPresenter.appendSingleButton(
+                UiOptionItem.from(getContext().getString(R.string.clear_watch_progress), optionItem -> {
+                    BrowsePresenter browse = BrowsePresenter.instance(getContext());
+                    String historyToken = browse.getHistoryFeedbackToken(mVideo.videoId);
+                    if (historyToken == null && mVideo.mediaItem != null && mVideo.belongsToHistory()) {
+                        historyToken = mVideo.mediaItem.getFeedbackToken();
+                    }
+                    if (historyToken != null && mMediaItemService != null) {
+                        RxHelper.disposeActions(mNotInterestedAction);
+                        mNotInterestedAction = mMediaItemService.markAsNotInterestedObserve(historyToken)
+                                .subscribe(
+                                        var -> {},
+                                        error -> Log.w(TAG, "Clear progress remote history delete error: %s", error.getMessage())
+                                );
+                    }
+                    browse.markRemovedFromHistory(mVideo.videoId);
+                    stateService.removeByVideoId(mVideo.videoId);
+                    stateService.persistNow();
+                    mVideo.markNotViewed();
+                    Playlist.instance().sync(mVideo);
+                    browse.syncItem(mVideo);
+                    browse.updateContinueWatchingRow();
+                    MessageHelpers.showMessage(getContext(), historyToken != null ? R.string.removed_from_history : R.string.watch_progress_cleared);
+                    mDialogPresenter.closeDialog();
+                }));
+
+        mDialogPresenter.appendSingleButton(
+                UiOptionItem.from(getContext().getString(R.string.clear_watch_progress_week), optionItem -> {
+                    long oneWeekMs = 7L * 24 * 60 * 60 * 1000L;
+                    List<State> removed = stateService.removeOlderThan(oneWeekMs);
+                    for (State removedState : removed) {
+                        if (removedState.video != null) {
+                            removedState.video.markNotViewed();
+                            Playlist.instance().sync(removedState.video);
+                            BrowsePresenter.instance(getContext()).syncItem(removedState.video);
+                        }
+                    }
+                    BrowsePresenter.instance(getContext()).updateContinueWatchingRow();
+                    if (!removed.isEmpty()) {
+                        MessageHelpers.showMessage(getContext(), getContext().getString(R.string.watch_progress_week_cleared, removed.size()));
+                    } else {
+                        MessageHelpers.showMessage(getContext(), R.string.watch_progress_week_empty);
+                    }
+                    mDialogPresenter.closeDialog();
+                }));
     }
 
     private void appendAddToWatchLaterButton() {
@@ -521,6 +581,12 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         }
         VideoStateService stateService = VideoStateService.instance(getContext());
         stateService.removeByVideoId(mVideo.videoId);
+        mVideo.markNotViewed();
+        Playlist.instance().sync(mVideo);
+        BrowsePresenter browse = BrowsePresenter.instance(getContext());
+        browse.markRemovedFromHistory(mVideo.videoId);
+        browse.syncItem(mVideo);
+        browse.updateContinueWatchingRow();
     }
 
     private void appendRemoveFromSubscriptionsButton() {
@@ -580,6 +646,8 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                     mVideo.markFullyViewed();
                     VideoStateService.instance(getContext()).save(new State(mVideo, mVideo.getDurationMs()));
                     Playlist.instance().sync(mVideo);
+                    BrowsePresenter.instance(getContext()).syncItem(mVideo);
+                    BrowsePresenter.instance(getContext()).updateContinueWatchingRow();
                     mDialogPresenter.closeDialog();
                 }));
     }
