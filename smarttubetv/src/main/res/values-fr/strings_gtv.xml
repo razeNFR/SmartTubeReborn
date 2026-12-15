@@ -148,4 +148,10 @@
     <string name="music_lyrics_global_later">Plus tard (+0,10 s)</string>
     <string name="music_lyrics_global_reset">Réinitialiser le décalage global (0,00 s)</string>
     <string name="music_lyrics_track_offset">Décalage ce titre : %s</string>
+    <string name="music_banner_yt_title">Connectez votre compte YouTube</string>
+    <string name="music_banner_ytm_title">Connectez votre compte YouTube Music</string>
+    <string name="music_banner_ytm_expired_title">Session YouTube Music expirée</string>
+    <string name="music_banner_subtitle">Accédez à vos titres aimés, playlists, historique musical, artistes suivis et recommandations personnalisées.</string>
+    <string name="music_banner_cta">Se connecter</string>
+    <string name="music_banner_cta_reconnect">Se reconnecter</string>
 </resources>

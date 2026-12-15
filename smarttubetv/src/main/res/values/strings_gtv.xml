@@ -148,4 +148,10 @@
     <string name="music_lyrics_global_later">Later (+0.10s)</string>
     <string name="music_lyrics_global_reset">Reset global offset (0.00s)</string>
     <string name="music_lyrics_track_offset">This track offset: %s</string>
+    <string name="music_banner_yt_title">Sign in to your YouTube account</string>
+    <string name="music_banner_ytm_title">Connect your YouTube Music account</string>
+    <string name="music_banner_ytm_expired_title">YouTube Music session expired</string>
+    <string name="music_banner_subtitle">Access your liked songs, playlists, listening history, followed artists and personalized recommendations.</string>
+    <string name="music_banner_cta">Sign in</string>
+    <string name="music_banner_cta_reconnect">Sign in again</string>
 </resources>

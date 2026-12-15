@@ -353,6 +353,22 @@ public class YouTubeMediaItem implements MediaItem {
         return item;
     }
 
+    /**
+     * A song card made by the app (e.g. unified YouTube Music search results)
+     */
+    public static YouTubeMediaItem createSongCard(String videoId, String title, String subtitle,
+                                                  String author, String duration, String imageUrl) {
+        YouTubeMediaItem item = new YouTubeMediaItem();
+        item.mMediaItemType = MediaItem.TYPE_VIDEO;
+        item.setVideoId(videoId);
+        item.setTitle(title);
+        item.setSecondTitle(subtitle);
+        item.setAuthor(author);
+        item.setBadgeText(duration);
+        item.setCardImageUrl(imageUrl);
+        return item;
+    }
+
     public void setTitle(String title) {
         mTitle = title;
     }

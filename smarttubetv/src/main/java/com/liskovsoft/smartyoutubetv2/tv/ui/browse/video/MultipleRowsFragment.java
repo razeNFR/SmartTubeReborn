@@ -34,7 +34,12 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicQuickPickCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.LongClickPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicMoodHeaderPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicMoodHeaderPresenter.MusicMoodRow;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicSignInBannerPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicSignInBannerPresenter.MusicSignInBannerRow;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
+import com.liskovsoft.youtubeapi.music.YtMusicAuth;
+import com.liskovsoft.youtubeapi.service.YouTubeContentService;
+import com.liskovsoft.youtubeapi.service.YouTubeSignInService;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomListRowPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
@@ -69,6 +74,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     private MusicCardPresenter mMusicPresenter;
     private MusicQuickPickCardPresenter mMusicQuickPickPresenter;
     private MusicMoodRow mMusicMoodRow;
+    private MusicSignInBannerRow mMusicSignInBannerRow;
     private boolean mIsMusicMode;
     private int mSelectedRowIndex = -1;
     private ChannelHeaderCallback mChannelHeaderCallback;
@@ -166,6 +172,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
             presenterSelector.addClassPresenter(ListRow.class, mRowPresenter);
             presenterSelector.addClassPresenter(ChannelHeaderCallback.class, new ChannelHeaderPresenter());
             presenterSelector.addClassPresenter(MusicMoodRow.class, new MusicMoodHeaderPresenter());
+            presenterSelector.addClassPresenter(MusicSignInBannerRow.class, new MusicSignInBannerPresenter());
             // YouTube Music "Quick picks": 4 rows that scroll column by column
             MusicGridRowPresenter gridPresenter = new MusicGridRowPresenter(FocusHighlight.ZOOM_FACTOR_XSMALL, 4);
             if (ModernCardStyle.isEnabled(getContext())) {
@@ -192,11 +199,11 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         if (mRowsAdapter != null) {
             mRowsAdapter.clear();
             mMusicMoodRow = null;
+            mMusicSignInBannerRow = null;
             if (mChannelHeaderCallback != null) {
                 mRowsAdapter.add(mChannelHeaderCallback);
             } else if (mIsMusicMode) {
-                mMusicMoodRow = new MusicMoodRow();
-                mRowsAdapter.add(0, mMusicMoodRow);
+                ensureMusicHeaderRows();
             }
         }
 
@@ -205,7 +212,8 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         }
 
         // Reset the position (bug appeared after fragment been reused)
-        setPosition(mChannelHeaderCallback != null ? 1 : 0);
+        int defaultPos = (mChannelHeaderCallback != null ? 1 : 0) + (mMusicMoodRow != null ? 1 : 0);
+        setPosition(defaultPos);
     }
 
     private void removeByIndex(int idx) {
@@ -349,26 +357,16 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
             HeaderItem rowHeader = new HeaderItem(group.getTitle());
             int videoGroupId = group.getId(); // Create unique int from category.
 
-            if (group.getType() == MediaGroup.TYPE_MUSIC && mMusicMoodRow == null && mChannelHeaderCallback == null) {
-                mMusicMoodRow = new MusicMoodRow();
-                mRowsAdapter.add(0, mMusicMoodRow);
-                if (mSelectedRowIndex <= 0) {
-                    mSelectedRowIndex = 1;
-                }
+            if (group.getType() == MediaGroup.TYPE_MUSIC && mChannelHeaderCallback == null) {
+                ensureMusicHeaderRows();
             }
             LongClickPresenter cardPresenter = group.isShorts() ? mShortsPresenter : mCardPresenter;
-            boolean isMusicGrid = !group.isShorts() && group.getType() == MediaGroup.TYPE_MUSIC
-                    && group.getMediaGroup() != null && group.getMediaGroup().getItemsPerColumn() > 1;
+            boolean isMusicGrid = shouldUseMusicGrid(group);
             if (isMusicGrid) {
                 cardPresenter = mMusicQuickPickPresenter;
             } else if (!group.isShorts() && group.getType() == MediaGroup.TYPE_MUSIC) {
                 String rowTitle = group.getTitle() != null ? group.getTitle().toLowerCase(java.util.Locale.ROOT) : "";
-                if (rowTitle.contains("sélection rapide") || rowTitle.contains("quick picks") || rowTitle.contains("speed dial")
-                        || rowTitle.contains("reprises") || rowTitle.contains("covers")
-                        || rowTitle.contains("tendance") || rowTitle.contains("trending")
-                        || rowTitle.contains("titres") || rowTitle.contains("songs") || rowTitle.contains("tracks")) {
-                    cardPresenter = mMusicQuickPickPresenter;
-                } else if (!rowTitle.contains("clip") && !rowTitle.contains("music video")
+                if (!rowTitle.contains("clip") && !rowTitle.contains("music video")
                         && !rowTitle.contains("vidéos musicales") && !rowTitle.contains("videos musicales")
                         && !rowTitle.contains("official video") && !rowTitle.contains("live performance")
                         && !rowTitle.contains("performances live")) {
@@ -381,10 +379,13 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
 
             ListRow row = isMusicGrid ? new MusicGridRowPresenter.MusicGridRow(rowHeader, videoGroupAdapter) : new ListRow(rowHeader, videoGroupAdapter);
 
-            if (group.getPosition() == -1 || group.getPosition() > mRowsAdapter.size()) {
+            int headerOffset = (mChannelHeaderCallback != null ? 1 : 0)
+                    + (mMusicMoodRow != null ? 1 : 0)
+                    + (mMusicSignInBannerRow != null ? 1 : 0);
+            if (group.getPosition() == -1 || headerOffset + group.getPosition() > mRowsAdapter.size()) {
                 mRowsAdapter.add(row);
             } else {
-                mRowsAdapter.add(group.getPosition(), row);
+                mRowsAdapter.add(headerOffset + group.getPosition(), row);
             }
         } else {
             Log.d(TAG, "Continue row %s %s", group.getTitle(), System.currentTimeMillis());
@@ -397,6 +398,100 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         }
 
         restorePosition();
+    }
+
+    private void ensureMusicHeaderRows() {
+        if (mRowsAdapter == null || mChannelHeaderCallback != null) {
+            return;
+        }
+        if (mMusicMoodRow == null) {
+            mMusicMoodRow = new MusicMoodRow();
+            mRowsAdapter.add(0, mMusicMoodRow);
+            if (mSelectedRowIndex <= 0) {
+                mSelectedRowIndex = 1;
+            }
+        }
+        int desiredMode = resolveMusicSignInBannerMode();
+        if (desiredMode >= 0) {
+            if (mMusicSignInBannerRow == null) {
+                mMusicSignInBannerRow = new MusicSignInBannerRow(desiredMode);
+                mRowsAdapter.add(Math.min(1, mRowsAdapter.size()), mMusicSignInBannerRow);
+            } else if (mMusicSignInBannerRow.mode != desiredMode) {
+                int idx = mRowsAdapter.indexOf(mMusicSignInBannerRow);
+                mMusicSignInBannerRow = new MusicSignInBannerRow(desiredMode);
+                if (idx >= 0) {
+                    mRowsAdapter.replace(idx, mMusicSignInBannerRow);
+                } else {
+                    mRowsAdapter.add(Math.min(1, mRowsAdapter.size()), mMusicSignInBannerRow);
+                }
+            }
+        } else if (mMusicSignInBannerRow != null) {
+            mRowsAdapter.remove(mMusicSignInBannerRow);
+            mMusicSignInBannerRow = null;
+        }
+    }
+
+    private static int resolveMusicSignInBannerMode() {
+        boolean hasGoogleAccount = YouTubeSignInService.instance().getSelectedAccount() != null;
+        if (!hasGoogleAccount) {
+            return MusicSignInBannerPresenter.MODE_YOUTUBE_ACCOUNT;
+        }
+        if (!YtMusicAuth.isSignedIn()) {
+            return MusicSignInBannerPresenter.MODE_YTMUSIC;
+        }
+        if (YouTubeContentService.isMusicHomeNeedsLogin()) {
+            return MusicSignInBannerPresenter.MODE_YTMUSIC_EXPIRED;
+        }
+        return -1;
+    }
+
+    /**
+     * LiMusic-inspired 4-row compact grid selector:
+     * Uses the 4-row track grid for Quick Picks / Song Mixes / Listen Again / Covers and any Music shelf
+     * where at least 75% of items are playable songs (leaving albums, playlists, artists, charts, new releases,
+     * and music video clips as horizontal cards).
+     */
+    private static boolean shouldUseMusicGrid(VideoGroup group) {
+        if (group == null || group.isShorts() || group.getType() != MediaGroup.TYPE_MUSIC) {
+            return false;
+        }
+        if (group.getMediaGroup() != null && group.getMediaGroup().getItemsPerColumn() > 1) {
+            return true;
+        }
+        if (group.getSize() < 4) {
+            return false;
+        }
+        String rowTitle = group.getTitle() != null ? group.getTitle().toLowerCase(java.util.Locale.ROOT) : "";
+        if (rowTitle.contains("clip") || rowTitle.contains("music video")
+                || rowTitle.contains("vidéos musicales") || rowTitle.contains("videos musicales")
+                || rowTitle.contains("official video") || rowTitle.contains("live performance")
+                || rowTitle.contains("performances live")
+                || rowTitle.contains("playlists") || rowTitle.contains("albums")
+                || rowTitle.contains("artistes") || rowTitle.contains("artists")
+                || rowTitle.contains("classements") || rowTitle.contains("charts")
+                || rowTitle.contains("nouveaut") || rowTitle.contains("new release")) {
+            return false;
+        }
+        if (rowTitle.contains("réécouter") || rowTitle.contains("listen again")
+                || rowTitle.contains("sélection rapide") || rowTitle.contains("sélections rapides")
+                || rowTitle.contains("quick picks") || rowTitle.contains("mix de titres")
+                || rowTitle.contains("song mixes") || rowTitle.contains("speed dial")
+                || rowTitle.contains("reprises") || rowTitle.contains("covers")
+                || rowTitle.contains("tendance") || rowTitle.contains("trending")) {
+            return true;
+        }
+        int total = group.getSize();
+        int songCount = 0;
+        for (Video v : group.getVideos()) {
+            if (v != null && v.hasVideo()) {
+                String pid = v.playlistId != null ? v.playlistId : "";
+                boolean isMixCard = pid.startsWith("RDCLAK") || pid.startsWith("RDTMAK");
+                if (!isMixCard) {
+                    songCount++;
+                }
+            }
+        }
+        return songCount * 100 >= total * 75;
     }
 
     private void restorePosition() {

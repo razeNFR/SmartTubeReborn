@@ -15,7 +15,9 @@
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent" >
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false" >
         <LinearLayout
             android:id="@+id/controls_card"
             android:layout_width="match_parent"
@@ -51,6 +53,8 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
             android:orientation="vertical"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:layout_marginBottom="@dimen/lb_playback_transport_thumbs_bottom_margin" >
             <com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.seekpreview.ThumbsBar
                 android:id="@+id/thumbs_row"

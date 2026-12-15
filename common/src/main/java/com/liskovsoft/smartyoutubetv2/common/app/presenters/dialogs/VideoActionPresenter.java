@@ -37,7 +37,7 @@ public class VideoActionPresenter extends BasePresenter<Void> {
             }
             getContext().startActivity(intent);
         } else if ("YTM_SEARCH".equals(item.channelId)) {
-            openMusicSearch();
+            SearchPresenter.instance(getContext()).startSearch(null);
         } else if (isMusicArtist(item)) {
             openMusicArtist(item);
         } else if (isMusicCollection(item)) {

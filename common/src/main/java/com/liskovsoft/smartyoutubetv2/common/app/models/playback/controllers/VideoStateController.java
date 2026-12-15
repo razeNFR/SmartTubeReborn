@@ -47,6 +47,7 @@ public class VideoStateController extends BasePlayerController {
     private boolean mSleepTimerBannerShown;
     @Nullable
     private String mVideoMusicSlot;
+    private long mLastSeekPositionMs = -1;
 
     @Override
     public void onInit() {
@@ -73,6 +74,7 @@ public class VideoStateController extends BasePlayerController {
 
         if (!item.equals(getVideo())) {
             mNewVideoTimeMs = System.currentTimeMillis();
+            mLastSeekPositionMs = -1;
         }
         mVideoMusicSlot = MusicHelper.getActiveMusicSlot();
         com.liskovsoft.smartyoutubetv2.common.misc.MusicAudioSettings.setActiveTrack(
@@ -230,6 +232,9 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onSeekPositionChanged(long positionMs) {
+        if (positionMs > 0) {
+            mLastSeekPositionMs = positionMs;
+        }
         // Need a delay while player internal state changed
         Utils.post(mUpdateHistory);
         mIsRestoreActualLive = false;
@@ -241,9 +246,15 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
-        // Oops. Error happens while playing (network lost etc).
-        if (getPlayer().getPositionMs() > 1_000) {
-            saveState();
+        // Oops. Error happens while playing or right after seeking (ExoPlayer is already STATE_IDLE here,
+        // so containsMedia() is false and regular savePosition() would bail out without saving).
+        long posMs = Math.max(getPlayer().getPositionMs(), mLastSeekPositionMs);
+        if (posMs > 1_000) {
+            Video video = getVideo();
+            if (video != null && !video.isLive) {
+                video.pendingPosMs = posMs;
+            }
+            savePositionOnError(posMs);
         }
     }
 
@@ -269,6 +280,7 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onPlay() {
+        mLastSeekPositionMs = -1;
         setPlayEnabled(true);
         showHideScreensaver(false);
         // throttle seeking calls
@@ -597,6 +609,25 @@ public class VideoStateController extends BasePlayerController {
             video.markFullyViewed();
         }
 
+        Playlist.instance().sync(video);
+    }
+
+    /**
+     * Saves the last valid playback/seek position when ExoPlayer transitions to STATE_IDLE on error
+     * (where {@code containsMedia()} is already {@code false}), preventing silent reload from restarting at 0:00.
+     */
+    private void savePositionOnError(long positionMs) {
+        Video video = getVideo();
+        if (video == null || getPlayer() == null || isMutedEmbed() || MusicHelper.isMusic(video) || video.isLive) {
+            return;
+        }
+        long durationMs = getPlayer().getDurationMs() > 0 ? getPlayer().getDurationMs() : video.getDurationMs();
+        if (durationMs <= 0 || positionMs >= durationMs - 1_000 || isConsideredFinished(positionMs, durationMs)) {
+            return;
+        }
+        State state = new State(video, positionMs, durationMs, getPlayer().getSpeed());
+        getStateService().save(state);
+        video.sync(state);
         Playlist.instance().sync(video);
     }
 

@@ -17,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.bumptech.glide.Glide;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.LongClickPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
@@ -34,7 +35,7 @@ public class MusicQuickPickCardPresenter extends LongClickPresenter {
     private static class HolderViews {
         LinearLayout root;
         ImageView thumbView;
-        TextView playBadge;
+        FrameLayout playBadge;
         TextView titleView;
         TextView subtitleView;
     }
@@ -84,13 +85,14 @@ public class MusicQuickPickCardPresenter extends LongClickPresenter {
         thumbContainer.addView(thumbView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        TextView playBadge = new TextView(context);
-        playBadge.setText("▶");
-        playBadge.setTextColor(Color.WHITE);
-        playBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        playBadge.setGravity(Gravity.CENTER);
-        playBadge.setBackgroundColor(0x66000000);
+        FrameLayout playBadge = new FrameLayout(context);
+        playBadge.setBackgroundColor(0x73000000);
         playBadge.setVisibility(View.GONE);
+        ImageView playIcon = new ImageView(context);
+        playIcon.setImageResource(R.drawable.ic_gtv_play);
+        playIcon.setColorFilter(Color.WHITE);
+        int playSz = Math.round(20 * density);
+        playBadge.addView(playIcon, new FrameLayout.LayoutParams(playSz, playSz, Gravity.CENTER));
         thumbContainer.addView(playBadge, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 

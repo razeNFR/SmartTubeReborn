@@ -10,22 +10,19 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.leanback.widget.Row;
 import androidx.leanback.widget.RowPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
 import com.liskovsoft.smartyoutubetv2.tv.R;
-import com.liskovsoft.smartyoutubetv2.tv.ui.music.MusicSearchActivity;
 import com.liskovsoft.smartyoutubetv2.tv.util.ModernCardStyle;
 import com.liskovsoft.youtubeapi.service.YouTubeContentService;
 
 import java.util.List;
 
 /**
- * Exact YouTube Music (music.youtube.com) Top Mood & Genre Filter Chips Bar,
- * with a clean monochrome vector Search Music pill on the left.
+ * Exact YouTube Music (music.youtube.com) Top Mood & Genre Filter Chips Bar.
  */
 public class MusicMoodHeaderPresenter extends RowPresenter {
     public static class MusicMoodRow extends Row {
@@ -103,40 +100,6 @@ public class MusicMoodHeaderPresenter extends RowPresenter {
 
         final TextView[] chipViews = new TextView[moods.length];
 
-        // Dedicated YouTube Music Search chip with monochrome Google TV vector icon
-        LinearLayout searchChip = new LinearLayout(context);
-        searchChip.setOrientation(LinearLayout.HORIZONTAL);
-        searchChip.setGravity(Gravity.CENTER_VERTICAL);
-        searchChip.setFocusable(true);
-        searchChip.setFocusableInTouchMode(true);
-        searchChip.setPadding((int) (12 * density), (int) (6 * density), (int) (14 * density), (int) (6 * density));
-
-        ImageView searchIcon = new ImageView(context);
-        searchIcon.setImageResource(R.drawable.ic_gtv_search);
-        searchIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int iconSz = (int) (16 * density);
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSz, iconSz);
-        iconLp.rightMargin = (int) (7 * density);
-        searchChip.addView(searchIcon, iconLp);
-
-        TextView searchLabel = new TextView(context);
-        searchLabel.setText(R.string.music_search_chip);
-        searchLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        searchLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        searchChip.addView(searchLabel);
-
-        styleSearchChip(context, searchChip, searchIcon, searchLabel, false, density);
-        searchChip.setOnFocusChangeListener((v, hasFocus) -> {
-            styleSearchChip(context, searchChip, searchIcon, searchLabel, hasFocus, density);
-            restyleChips(context, chipViews, density);
-        });
-        searchChip.setOnClickListener(v -> MusicSearchActivity.start(context));
-
-        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, (int) (34 * density));
-        searchLp.rightMargin = (int) (10 * density);
-        chipsContainer.addView(searchChip, searchLp);
-
         for (int i = 0; i < moods.length; i++) {
             final int index = i;
             final String label = moods[i][0];
@@ -172,10 +135,7 @@ public class MusicMoodHeaderPresenter extends RowPresenter {
         }
 
         final ViewTreeObserver.OnGlobalFocusChangeListener focusListener =
-                (oldFocus, newFocus) -> {
-                    styleSearchChip(context, searchChip, searchIcon, searchLabel, searchChip.isFocused(), density);
-                    restyleChips(context, chipViews, density);
-                };
+                (oldFocus, newFocus) -> restyleChips(context, chipViews, density);
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
@@ -226,34 +186,6 @@ public class MusicMoodHeaderPresenter extends RowPresenter {
                 styleChip(context, chipViews[j], j == mSelectedChipIndex, chipViews[j].isFocused(), density);
             }
         }
-    }
-
-    private void styleSearchChip(Context context, View chip, ImageView icon, TextView label, boolean isFocused, float density) {
-        int state = isFocused ? 1 : 0;
-        if (Integer.valueOf(state).equals(chip.getTag())) {
-            return;
-        }
-        chip.setTag(state);
-
-        GradientDrawable bg = chip.getBackground() instanceof GradientDrawable
-                ? (GradientDrawable) chip.getBackground() : new GradientDrawable();
-        bg.setCornerRadius(8 * density);
-        int accent = ModernCardStyle.getAccentColor(context);
-
-        if (isFocused) {
-            bg.setColor(accent);
-            bg.setStroke(0, Color.TRANSPARENT);
-            icon.setColorFilter(0xFF0A0B0E);
-            label.setTextColor(0xFF0A0B0E);
-            label.setTypeface(sTypefaceBold);
-        } else {
-            bg.setColor(0x1FFFFFFF);
-            bg.setStroke(Math.max(1, (int) density), 0x26FFFFFF);
-            icon.setColorFilter(0xE6FFFFFF);
-            label.setTextColor(0xE6FFFFFF);
-            label.setTypeface(sTypefaceNormal);
-        }
-        chip.setBackground(bg);
     }
 
     private void styleChip(Context context, TextView chip, boolean isSelected, boolean isFocused, float density) {

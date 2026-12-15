@@ -1271,6 +1271,18 @@ public final class YtMusicApi {
     }
 
     /**
+     * New album & single releases (personalized when YouTube Music is signed in), as {title, subtitle, browseId, thumbnail}.
+     */
+    public static List<String[]> getNewReleases() {
+        List<String[]> result = new ArrayList<>();
+        JSONObject browse = post(MUSIC_API + "browse", webRemixBody().put2("browseId", "FEmusic_new_releases_albums").json, false);
+        if (browse != null) {
+            collectTwoRowItemsDedup(browse, result, new HashSet<>(), false);
+        }
+        return result;
+    }
+
+    /**
      * The user's YouTube Music playlists through the TV sign-in (when YouTube Music doesn't know the account),
      * as {title, subtitle, browseId, thumbnail}
      */

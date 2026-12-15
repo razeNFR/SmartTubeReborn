@@ -2,7 +2,7 @@
 
 **A performance-focused fork of SmartTube, designed to make YouTube faster, smoother, and more modern on Android TV.**
 
-> ✅ **v1.0 is now available!** Download the signed APK from [Releases](https://github.com/razeNFR/SmartTubeReborn/releases/latest) — built-in GitHub auto-updates included.
+> ✅ **v1.1 is now available!** Download the signed APK from [Releases](https://github.com/razeNFR/SmartTubeReborn/releases/latest) — built-in GitHub auto-updates included.
 
 ## 🎯 Project Goals
 
@@ -25,7 +25,7 @@ SmartTubeReborn aims to improve performance, responsiveness, and the overall vie
 
 ### 🎵 Built-in YouTube Music TV & Native Cast
 
-- **Full YouTube Music Experience** — Dedicated Music tab, Artist & Album pages, Music Search, Liked Music & Music History, multi-account isolation, sidebar Mini-Player, real-time Volume Normalizer & 10-Band Graphic Equalizer.
+- **Full YouTube Music Experience** — Dedicated Music hub with LiMusic-style 4-row track grids, Artist & Album pages, Unified YouTube + YouTube Music Search, Liked Music & Music History, multi-account isolation, sidebar Mini-Player, real-time Volume Normalizer & 10-Band Graphic Equalizer.
 - **60fps Synced Karaoke Lyrics** — LiMusic-powered word-by-word synced lyrics (`Limusic`, `Unison`, `LyricsPlus`, `Lrc.Red`, `Boidu`, `Paxsenix`, `LRCLIB`, `YouTube Music`, `Netease`, `KuGou`) with smooth spring scrolling, feathered sweep, and global TV audio offset.
 - **Native YouTube TV Cast (DIAL + Lounge)** — Auto-discovery & seamless control from YouTube and YouTube Music mobile apps.
 - **GitHub Releases Auto-Updater** — Automatic in-app update checks and ABI-matched APK installation directly from GitHub Releases.

@@ -8,8 +8,10 @@ import com.liskovsoft.mediaserviceinterfaces.data.SearchOptions;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.R;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.youtubeapi.service.YouTubeContentService;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.search.MediaServiceSearchTagProvider;
@@ -35,9 +37,13 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     private final BrowseProcessorManager mBrowseProcessor;
     private Disposable mScrollAction;
     private Disposable mLoadAction;
+    private Disposable mMusicLoadAction;
     private String mSearchText;
     private boolean mIsVoice;
     private boolean mStartPlay;
+    private boolean mFromMusicContext;
+    private boolean mYoutubeResultsEmitted;
+    private List<VideoGroup> mPendingBottomMusicGroups;
     private int mUploadDateOptions;
     private int mDurationOptions;
     private int mTypeOptions;
@@ -91,6 +97,8 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         mFeatureOptions = 0;
         mSortingOptions = 0;
         mIsVoice = false;
+        mFromMusicContext = false;
+        mPendingBottomMusicGroups = null;
     }
 
     @Override
@@ -154,7 +162,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
     @Override
     public boolean hasPendingActions() {
-        return RxHelper.isAnyActionRunning(mLoadAction, mScrollAction);
+        return RxHelper.isAnyActionRunning(mLoadAction, mMusicLoadAction, mScrollAction);
     }
 
     public void onSearch(String searchText) {
@@ -179,31 +187,101 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         ContentService contentService = getContentService();
 
         getView().clearSearch();
+        mYoutubeResultsEmitted = false;
+        mPendingBottomMusicGroups = null;
 
-        mLoadAction = contentService.getSearchObserve(searchText,
-                mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions)
+        int searchOptions = mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions;
+        boolean includeMusic = searchText != null && !searchText.trim().isEmpty() && searchOptions == 0;
+        final boolean musicFirst = mFromMusicContext;
+
+        mLoadAction = contentService.getSearchObserve(searchText, searchOptions)
                 .subscribe(
                         mediaGroups -> {
                             Log.d(TAG, "Receiving results for '%s'", searchText);
                             for (MediaGroup mediaGroup : mediaGroups) {
                                 VideoGroup group = VideoGroup.from(mediaGroup);
-                                startPlayFirstVideo(group);
-                                getView().updateSearch(group);
+                                if (!musicFirst) {
+                                    startPlayFirstVideo(group);
+                                }
+                                if (getView() != null) {
+                                    getView().updateSearch(group);
+                                }
                                 mBrowseProcessor.process(group);
                             }
+                            mYoutubeResultsEmitted = true;
+                            flushPendingBottomMusicGroups();
                         },
                         error -> {
                             Log.e(TAG, "loadSearchData error: %s", error.getMessage());
-                            if (getView() != null) {
-                                getView().showProgressBar(false);
-                            }
+                            mYoutubeResultsEmitted = true;
+                            flushPendingBottomMusicGroups();
+                            updateProgressBarState();
                         },
                         () -> {
-                            if (getView() != null) {
-                                getView().showProgressBar(false);
-                            }
+                            mYoutubeResultsEmitted = true;
+                            flushPendingBottomMusicGroups();
+                            updateProgressBarState();
                         }
                 );
+
+        if (includeMusic) {
+            mMusicLoadAction = RxHelper.fromCallable(() -> YouTubeContentService.searchMusicGroups(searchText, musicFirst))
+                    .subscribe(
+                            musicGroups -> {
+                                if (getView() == null || musicGroups == null || musicGroups.isEmpty()) {
+                                    return;
+                                }
+                                List<VideoGroup> wrapped = new ArrayList<>();
+                                int pos = 0;
+                                for (MediaGroup mg : musicGroups) {
+                                    if (mg == null || mg.isEmpty()) {
+                                        continue;
+                                    }
+                                    VideoGroup vg = VideoGroup.from(mg, null, musicFirst ? pos++ : -1);
+                                    wrapped.add(vg);
+                                }
+                                if (wrapped.isEmpty()) {
+                                    return;
+                                }
+                                if (musicFirst || mYoutubeResultsEmitted) {
+                                    for (VideoGroup vg : wrapped) {
+                                        if (musicFirst) {
+                                            startPlayFirstVideo(vg);
+                                        }
+                                        if (getView() != null) {
+                                            getView().updateSearch(vg);
+                                        }
+                                        mBrowseProcessor.process(vg);
+                                    }
+                                } else {
+                                    mPendingBottomMusicGroups = wrapped;
+                                }
+                            },
+                            error -> {
+                                Log.e(TAG, "loadMusicSearch error: %s", error.getMessage());
+                                updateProgressBarState();
+                            },
+                            this::updateProgressBarState
+                    );
+        }
+    }
+
+    private void flushPendingBottomMusicGroups() {
+        if (mPendingBottomMusicGroups == null || getView() == null) {
+            return;
+        }
+        List<VideoGroup> toEmit = mPendingBottomMusicGroups;
+        mPendingBottomMusicGroups = null;
+        for (VideoGroup vg : toEmit) {
+            getView().updateSearch(vg);
+            mBrowseProcessor.process(vg);
+        }
+    }
+
+    private void updateProgressBarState() {
+        if (getView() != null && !RxHelper.isAnyActionRunning(mLoadAction, mMusicLoadAction)) {
+            getView().showProgressBar(false);
+        }
     }
 
     private void continueGroup(VideoGroup group) {
@@ -215,11 +293,14 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
             return;
         }
 
+        MediaGroup mediaGroup = group.getMediaGroup();
+        if (mediaGroup == null || mediaGroup.getNextPageKey() == null) {
+            return;
+        }
+
         Log.d(TAG, "continueGroup: start continue group: " + group.getTitle());
 
         getView().showProgressBar(true);
-
-        MediaGroup mediaGroup = group.getMediaGroup();
 
         ContentService contentService = getContentService();
 
@@ -283,6 +364,8 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         mSearchText = searchText;
         mIsVoice = isVoice;
         mStartPlay = startPlay;
+        BrowseSection curSection = BrowsePresenter.instance(getContext()).getCurrentSection();
+        mFromMusicContext = curSection != null && curSection.getId() == MediaGroup.TYPE_MUSIC;
 
         getViewManager().startView(SearchView.class);
         startSearchInt();
@@ -309,7 +392,8 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     }
 
     public void disposeActions() {
-        RxHelper.disposeActions(mLoadAction, mScrollAction);
+        RxHelper.disposeActions(mLoadAction, mMusicLoadAction, mScrollAction);
+        mPendingBottomMusicGroups = null;
         if (getView() != null) {
             getView().showProgressBar(false);
         }

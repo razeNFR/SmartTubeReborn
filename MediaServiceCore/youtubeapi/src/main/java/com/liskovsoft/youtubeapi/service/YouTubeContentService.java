@@ -349,6 +349,10 @@ public class YouTubeContentService implements ContentService {
 
             String moodParams = sMusicMoodParams;
             boolean isFilter = moodParams != null && !moodParams.isEmpty();
+            final boolean[] homeLoggedIn = {false};
+            final boolean[] seenNewReleases = {false};
+            final boolean[] injectedNewReleases = {false};
+            final int[] homePageCount = {0};
 
             // The real YouTube Music home (or the selected filter), every page
             getBrowseService2().getMusicHomeShelves(isFilter ? moodParams : null, MUSIC_HOME_MAX_PAGES, chips -> {
@@ -362,10 +366,13 @@ public class YouTubeContentService implements ContentService {
                 }
                 return kotlin.Unit.INSTANCE;
             }, loggedIn -> {
-                // Top row: "Liked music" card, plus (when YouTube Music doesn't know the account) the recently played music
-                if (!isFilter) {
+                homeLoggedIn[0] = loggedIn;
+                sMusicHomeNeedsLogin = !loggedIn;
+                boolean hasGoogleAccount = YouTubeSignInService.instance().getSelectedAccount() != null;
+                // Top row: "Liked music" / "Your playlists" (only when a Google account is connected; sign-in banner handles logged-out state)
+                if (!isFilter && hasGoogleAccount) {
                     MediaGroup top = createMusicLibraryRow(!loggedIn);
-                    if (top != null) {
+                    if (top != null && !top.isEmpty()) {
                         emitGroupsPartial(emitter, Collections.singletonList(top));
                     }
                     if (!loggedIn) {
@@ -395,8 +402,33 @@ public class YouTubeContentService implements ContentService {
                 }
                 return kotlin.Unit.INSTANCE;
             }, groups -> {
+                homePageCount[0]++;
                 if (!groups.isEmpty()) {
-                    emitGroupsPartial(emitter, new ArrayList<MediaGroup>(groups));
+                    List<MediaGroup> normalized = new ArrayList<>();
+                    for (MediaGroup g : groups) {
+                        if (g == null || g.isEmpty()) {
+                            continue;
+                        }
+                        normalizeMusicShelfTitle(g);
+                        if (isNewReleasesShelfTitle(g.getTitle())) {
+                            if (injectedNewReleases[0]) {
+                                continue;
+                            }
+                            seenNewReleases[0] = true;
+                        }
+                        normalized.add(g);
+                    }
+                    if (!normalized.isEmpty()) {
+                        emitGroupsPartial(emitter, normalized);
+                    }
+                }
+                if (!isFilter && homePageCount[0] == 1 && !seenNewReleases[0] && !injectedNewReleases[0]) {
+                    MediaGroup newReleases = buildNewReleasesGroup(homeLoggedIn[0]);
+                    if (newReleases != null && !newReleases.isEmpty()) {
+                        injectedNewReleases[0] = true;
+                        seenNewReleases[0] = true;
+                        emitGroupsPartial(emitter, Collections.singletonList(newReleases));
+                    }
                 }
                 return kotlin.Unit.INSTANCE;
             });
@@ -450,7 +482,19 @@ public class YouTubeContentService implements ContentService {
                     emitGroupsPartial(emitter, Collections.singletonList(chartsGroup));
                 }
                 if (exploreShelves != null && !exploreShelves.isEmpty()) {
-                    emitGroupsPartial(emitter, exploreShelves);
+                    List<MediaGroup> filteredExplore = new ArrayList<>();
+                    for (MediaGroup g : exploreShelves) {
+                        if (g == null || g.isEmpty()) {
+                            continue;
+                        }
+                        if (seenNewReleases[0] && isNewReleasesShelfTitle(g.getTitle())) {
+                            continue;
+                        }
+                        filteredExplore.add(g);
+                    }
+                    if (!filteredExplore.isEmpty()) {
+                        emitGroupsPartial(emitter, filteredExplore);
+                    }
                 }
             }
 
@@ -464,6 +508,63 @@ public class YouTubeContentService implements ContentService {
     public static final String MUSIC_HISTORY_BROWSE_ID = "FEmusic_history";
     public static final String MUSIC_HISTORY_IMAGE = "ytm://history";
     private static final String LIKED_MUSIC_IMAGE = "https://www.gstatic.com/youtube/media/ytm/images/pbg/liked-music-@576.png";
+    private static volatile boolean sMusicHomeNeedsLogin;
+
+    public static boolean isMusicHomeNeedsLogin() {
+        return sMusicHomeNeedsLogin;
+    }
+
+    public static void setMusicHomeNeedsLogin(boolean needsLogin) {
+        sMusicHomeNeedsLogin = needsLogin;
+    }
+
+    /**
+     * LiMusic-style shelf title normalization: YouTube Music renamed "Quick picks" to "Song mixes" / "Mix de titres".
+     */
+    private static void normalizeMusicShelfTitle(MediaGroup group) {
+        if (!(group instanceof com.liskovsoft.youtubeapi.common.models.impl.mediagroup.BaseMediaGroup)) {
+            return;
+        }
+        String raw = group.getTitle();
+        if (raw == null || raw.isEmpty()) {
+            return;
+        }
+        String lower = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (lower.equals("mix de titres") || lower.equals("song mixes") || lower.equals("sélection rapide")) {
+            ((com.liskovsoft.youtubeapi.common.models.impl.mediagroup.BaseMediaGroup) group)
+                    .setTitle(isFrench() ? "Sélections rapides" : "Quick picks");
+        }
+    }
+
+    private static boolean isNewReleasesShelfTitle(String title) {
+        if (title == null) {
+            return false;
+        }
+        String lower = title.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("nouveaut") || lower.contains("new release");
+    }
+
+    private static MediaGroup buildNewReleasesGroup(boolean personalized) {
+        List<String[]> releases = com.liskovsoft.youtubeapi.music.YtMusicApi.getNewReleases();
+        if (releases == null || releases.isEmpty()) {
+            return null;
+        }
+        List<MediaItem> cards = new ArrayList<>();
+        for (String[] rel : releases) {
+            String bid = rel[2];
+            cards.add(com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem.createPlaylistCard(
+                    rel[0], rel[1], bid != null && bid.startsWith("VL") ? bid.substring(2) : null, bid, rel[3]));
+        }
+        com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup group =
+                new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(MediaGroup.TYPE_MUSIC);
+        if (isFrench()) {
+            group.setTitle(personalized ? "Nouveautés pour vous" : "Nouveautés");
+        } else {
+            group.setTitle(personalized ? "New releases for you" : "New releases");
+        }
+        group.setMediaItems(cards);
+        return group;
+    }
 
     private static MediaItem createMusicHistoryCard() {
         return com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem.createPlaylistCard(
@@ -481,19 +582,11 @@ public class YouTubeContentService implements ContentService {
     }
 
     /**
-     * "Liked music" card first, then (if YouTube Music can't use the account) the music of the YouTube history
+     * "Liked music" card first, then (if YouTube Music can't use the account) the music of the YouTube history.
+     * Sign-in CTA is handled by the dedicated full-width Google TV banner in MultipleRowsFragment.
      */
     private static MediaGroup createMusicLibraryRow(boolean withHistory) {
         List<MediaItem> items = new ArrayList<>();
-        if (withHistory) {
-            // YouTube Music doesn't know the account: offer the in-app sign-in (or a new one if the session expired)
-            boolean expired = com.liskovsoft.youtubeapi.music.YtMusicAuth.isSignedIn();
-            items.add(com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem.createPlaylistCard(
-                    isFrench() ? (expired ? "Se reconnecter à YouTube Music" : "Se connecter à YouTube Music")
-                            : (expired ? "Sign in to YouTube Music again" : "Sign in to YouTube Music"),
-                    isFrench() ? "Votre vrai YouTube Music" : "Your real YouTube Music",
-                    null, "YTM_LOGIN", "https://www.gstatic.com/youtube/media/ytm/images/applauncher/music_icon_144x144.png"));
-        }
         items.add(com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem.createPlaylistCard(
                 isFrench() ? "Musique « J'aime »" : "Liked music",
                 isFrench() ? "Playlist automatique" : "Auto playlist",
@@ -579,6 +672,101 @@ public class YouTubeContentService implements ContentService {
         group.setTitle(withHistory ? (isFrench() ? "Réécouter" : "Listen again") : (isFrench() ? "Vos playlists" : "Your playlists"));
         group.setMediaItems(items);
         return group;
+    }
+
+    /**
+     * Unified YouTube Music search rows (Songs, Artists, Albums, Playlists) for integration into SmartTube's native search.
+     */
+    public static List<MediaGroup> searchMusicGroups(String query, boolean musicFirst) {
+        List<MediaGroup> groups = new ArrayList<>();
+        if (query == null || query.trim().isEmpty()) {
+            return groups;
+        }
+        List<com.liskovsoft.youtubeapi.music.YtMusicApi.MusicSearchItem> raw =
+                com.liskovsoft.youtubeapi.music.YtMusicApi.searchMusic(query.trim(), com.liskovsoft.youtubeapi.music.YtMusicApi.SEARCH_ALL);
+        if (raw == null || raw.isEmpty()) {
+            return groups;
+        }
+
+        List<MediaItem> songs = new ArrayList<>();
+        List<MediaItem> artists = new ArrayList<>();
+        List<MediaItem> albums = new ArrayList<>();
+        List<MediaItem> playlists = new ArrayList<>();
+
+        for (com.liskovsoft.youtubeapi.music.YtMusicApi.MusicSearchItem item : raw) {
+            if (item == null || item.title == null || item.title.isEmpty()) {
+                continue;
+            }
+            switch (item.kind) {
+                case com.liskovsoft.youtubeapi.music.YtMusicApi.MusicSearchItem.KIND_SONG:
+                    if (item.videoId != null && !item.videoId.isEmpty()) {
+                        String sub = item.artist != null && !item.artist.isEmpty() ? item.artist : item.subtitle;
+                        songs.add(com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem.createSongCard(
+                                item.videoId, item.title, sub, item.artist, item.duration, item.thumbnailUrl));
+                    }
+                    break;
+                case com.liskovsoft.youtubeapi.music.YtMusicApi.MusicSearchItem.KIND_ARTIST:
+                    if (item.browseId != null && !item.browseId.isEmpty()) {
+                        artists.add(com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem.createArtistCard(
+                                item.title, item.subtitle, item.browseId, item.thumbnailUrl));
+                    }
+                    break;
+                case com.liskovsoft.youtubeapi.music.YtMusicApi.MusicSearchItem.KIND_ALBUM:
+                    if ((item.browseId != null && !item.browseId.isEmpty())
+                            || (item.playlistId != null && !item.playlistId.isEmpty())) {
+                        String sub = item.artist != null && !item.artist.isEmpty() ? item.artist : item.subtitle;
+                        albums.add(com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem.createPlaylistCard(
+                                item.title, sub, item.playlistId, item.browseId, item.thumbnailUrl));
+                    }
+                    break;
+                case com.liskovsoft.youtubeapi.music.YtMusicApi.MusicSearchItem.KIND_PLAYLIST:
+                    if ((item.browseId != null && !item.browseId.isEmpty())
+                            || (item.playlistId != null && !item.playlistId.isEmpty())) {
+                        String bid = item.browseId;
+                        String pid = item.playlistId;
+                        if (pid == null && bid != null && bid.startsWith("VL")) {
+                            pid = bid.substring(2);
+                        }
+                        playlists.add(com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem.createPlaylistCard(
+                                item.title, item.subtitle, pid, bid, item.thumbnailUrl));
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        boolean fr = isFrench();
+        String prefix = musicFirst ? "" : "YouTube Music · ";
+        if (!songs.isEmpty()) {
+            com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup g =
+                    new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(MediaGroup.TYPE_MUSIC);
+            g.setTitle(prefix + (fr ? "Titres" : "Songs"));
+            g.setMediaItems(songs);
+            groups.add(g);
+        }
+        if (!artists.isEmpty()) {
+            com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup g =
+                    new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(MediaGroup.TYPE_MUSIC);
+            g.setTitle(prefix + (fr ? "Artistes" : "Artists"));
+            g.setMediaItems(artists);
+            groups.add(g);
+        }
+        if (!albums.isEmpty()) {
+            com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup g =
+                    new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(MediaGroup.TYPE_MUSIC);
+            g.setTitle(prefix + "Albums");
+            g.setMediaItems(albums);
+            groups.add(g);
+        }
+        if (!playlists.isEmpty()) {
+            com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup g =
+                    new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(MediaGroup.TYPE_MUSIC);
+            g.setTitle(prefix + "Playlists");
+            g.setMediaItems(playlists);
+            groups.add(g);
+        }
+        return groups;
     }
 
     public interface GroupPageCallback {

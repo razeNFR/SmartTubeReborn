@@ -1,13 +1,17 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.music;
 
 import android.annotation.SuppressLint;
-import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Message;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -28,6 +32,13 @@ import com.liskovsoft.youtubeapi.service.YouTubeSignInService;
  * Once back on music.youtube.com, the session cookies are bound strictly to the active SmartTube account and the browser closes.
  */
 public class YtMusicLoginActivity extends FragmentActivity {
+    /**
+     * Exact ServiceLogin flow used by Metrolist/LiMusic with genuine Android System WebView UA
+     * (spoofing desktop Firefox on a Chromium WebView triggers Google's "browser may not be secure" block).
+     */
+    private static final String WEBVIEW_LOGIN_URL =
+            "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com";
+
     private WebView mWebView;
     private Account mTargetAccount;
     private boolean mDone;
@@ -45,7 +56,7 @@ public class YtMusicLoginActivity extends FragmentActivity {
         }
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.WHITE);
+        root.setBackgroundColor(0xFF0E1016);
 
         try {
             mWebView = new WebView(this);
@@ -61,20 +72,73 @@ public class YtMusicLoginActivity extends FragmentActivity {
             cookieManager.setAcceptThirdPartyCookies(mWebView, true);
         }
 
-        WebSettings settings = mWebView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setUserAgentString(YtMusicAuth.BROWSER_USER_AGENT);
-        settings.setSupportMultipleWindows(false);
+        configureWebSettings(mWebView.getSettings());
 
         mWebView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (Build.VERSION.SDK_INT >= 21 && request != null && !request.isForMainFrame()) {
+                    return false;
+                }
+                Uri uri = Build.VERSION.SDK_INT >= 21 && request != null ? request.getUrl() : null;
+                return shouldBlockNavigation(uri);
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return shouldBlockNavigation(url != null ? Uri.parse(url) : null);
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 checkSignedIn(url);
             }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                super.doUpdateVisitedHistory(view, url, isReload);
+                checkSignedIn(url);
+            }
+        });
+        mWebView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                if (resultMsg == null || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
+                    return false;
+                }
+                final WebView popup = new WebView(view.getContext());
+                configureWebSettings(popup.getSettings());
+                popup.setWebViewClient(new WebViewClient() {
+                    private boolean redirectToParent(Uri uri) {
+                        if (uri != null && !shouldBlockNavigation(uri) && mWebView != null) {
+                            mWebView.loadUrl(uri.toString());
+                        }
+                        popup.stopLoading();
+                        popup.destroy();
+                        return true;
+                    }
+
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView popupView, WebResourceRequest request) {
+                        Uri uri = Build.VERSION.SDK_INT >= 21 && request != null ? request.getUrl() : null;
+                        return redirectToParent(uri);
+                    }
+
+                    @Override
+                    @SuppressWarnings("deprecation")
+                    public boolean shouldOverrideUrlLoading(WebView popupView, String url) {
+                        return redirectToParent(url != null ? Uri.parse(url) : null);
+                    }
+                });
+                ((WebView.WebViewTransport) resultMsg.obj).setWebView(popup);
+                resultMsg.sendToTarget();
+                return true;
+            }
         });
         mWebView.setFocusable(true);
         mWebView.setFocusableInTouchMode(true);
+        mWebView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         root.addView(mWebView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView hint = new TextView(this);
@@ -101,7 +165,11 @@ public class YtMusicLoginActivity extends FragmentActivity {
         root.addView(hint, hintParams);
 
         setContentView(root);
-        mWebView.requestFocus();
+        mWebView.post(() -> {
+            if (mWebView != null) {
+                mWebView.requestFocus(View.FOCUS_DOWN);
+            }
+        });
 
         // Fresh browser: Google asks which account (the saved sessions are kept apart, isolated per SmartTube account)
         android.webkit.WebStorage.getInstance().deleteAllData();
@@ -109,15 +177,51 @@ public class YtMusicLoginActivity extends FragmentActivity {
             cookieManager.removeAllCookies(removed -> {
                 cookieManager.flush();
                 if (mWebView != null) {
-                    mWebView.loadUrl(YtMusicAuth.LOGIN_URL);
+                    mWebView.loadUrl(WEBVIEW_LOGIN_URL);
                 }
             });
         } else {
             cookieManager.removeAllCookie();
             if (mWebView != null) {
-                mWebView.loadUrl(YtMusicAuth.LOGIN_URL);
+                mWebView.loadUrl(WEBVIEW_LOGIN_URL);
             }
         }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void configureWebSettings(WebSettings settings) {
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setSupportMultipleWindows(true);
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        if (Build.VERSION.SDK_INT >= 21) {
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        }
+        // Keep genuine Android System WebView UA (consistent with Chromium Sec-CH-UA headers & Blink engine)
+        if (Build.VERSION.SDK_INT >= 17) {
+            settings.setUserAgentString(WebSettings.getDefaultUserAgent(this));
+        }
+    }
+
+    private static boolean shouldBlockNavigation(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))) {
+            // Block intent://, market://, vnd.youtube:// redirects that would kick out of the login WebView
+            return true;
+        }
+        String host = uri.getHost();
+        if (host != null && ("play.google.com".equalsIgnoreCase(host) || host.endsWith(".play.google.com"))) {
+            return true;
+        }
+        return false;
     }
 
     private void checkSignedIn(String url) {
@@ -138,6 +242,7 @@ public class YtMusicLoginActivity extends FragmentActivity {
             YtMusicAuth.SaveResult result = YtMusicAuth.saveSession(cookies, targetAccount);
             runOnUiThread(() -> {
                 if (result.matchesCurrentAccount) {
+                    com.liskovsoft.youtubeapi.service.YouTubeContentService.setMusicHomeNeedsLogin(false);
                     MessageHelpers.showMessage(this, R.string.music_login_done);
                 } else {
                     MessageHelpers.showLongMessage(this, getString(R.string.music_login_mismatch,

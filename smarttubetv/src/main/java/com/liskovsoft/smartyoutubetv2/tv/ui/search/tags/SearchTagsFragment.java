@@ -12,6 +12,7 @@ import androidx.leanback.widget.ObjectAdapter;
 import androidx.leanback.widget.Presenter;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
@@ -22,12 +23,15 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
 import com.liskovsoft.smartyoutubetv2.common.misc.CrashRestorer;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
 import com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.MusicCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
+import com.liskovsoft.smartyoutubetv2.tv.ui.music.MusicContextMenu;
 import com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.vineyard.SearchTagsFragmentBase;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
+import com.liskovsoft.youtubeapi.music.YtMusicApi;
 
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
@@ -41,6 +45,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     private String mNewQuery;
     private VideoCardPresenter mCardPresenter;
     private ShortsCardPresenter mShortsPresenter;
+    private MusicCardPresenter mMusicPresenter;
     private SearchData mSearchData;
     private boolean mIsFragmentCreated;
     private CrashRestorer mCrashRestorer;
@@ -59,6 +64,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         mSearchPresenter.setView(this);
         mCardPresenter = new VideoCardPresenter();
         mShortsPresenter = new ShortsCardPresenter();
+        mMusicPresenter = new MusicCardPresenter();
         mSearchGroupAdapters = new HashMap<>();
         mSearchData = SearchData.instance(getContext());
 
@@ -72,6 +78,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         ItemViewLongPressedListener listener = new ItemViewLongPressedListener();
         mCardPresenter.setOnItemViewLongPressedListener(listener);
         mShortsPresenter.setOnItemViewLongPressedListener(listener);
+        mMusicPresenter.setOnItemViewLongPressedListener(listener);
         setSearchTagsLongPressListener(listener);
     }
 
@@ -348,11 +355,24 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         VideoGroupObjectAdapter existingAdapter = mSearchGroupAdapters.get(mediaGroupId);
 
         if (existingAdapter == null) {
-            VideoGroupObjectAdapter mediaGroupAdapter = new VideoGroupObjectAdapter(group, group.isShorts() ? mShortsPresenter : mCardPresenter);
+            Presenter presenter = group.isShorts()
+                    ? mShortsPresenter
+                    : (group.getType() == MediaGroup.TYPE_MUSIC ? mMusicPresenter : mCardPresenter);
+            VideoGroupObjectAdapter mediaGroupAdapter = new VideoGroupObjectAdapter(group, presenter);
 
             mSearchGroupAdapters.put(mediaGroupId, mediaGroupAdapter);
-            
-            attachAdapter(getResultsAdapter().size(), rowHeader, mediaGroupAdapter);
+
+            ObjectAdapter results = getResultsAdapter();
+            int size = results != null ? results.size() : 0;
+            int tagsOffset = 0;
+            if (results != null && size > 0 && results.get(0) instanceof ListRow
+                    && !(((ListRow) results.get(0)).getAdapter() instanceof VideoGroupObjectAdapter)) {
+                tagsOffset = 1;
+            }
+            int insertIndex = group.getPosition() >= 0
+                    ? Math.min(tagsOffset + group.getPosition(), size)
+                    : size;
+            attachAdapter(insertIndex, rowHeader, mediaGroupAdapter);
         } else {
             Log.d(TAG, "Continue row %s %s", group.getTitle(), System.currentTimeMillis());
 
@@ -442,7 +462,20 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         @Override
         public void onItemLongPressed(Presenter.ViewHolder itemViewHolder, Object item) {
             if (item instanceof Video) {
-                mSearchPresenter.onVideoItemLongClicked((Video) item);
+                Video v = (Video) item;
+                if (v.belongsToMusic() && v.hasVideo() && getActivity() != null) {
+                    YtMusicApi.MusicTrack track = new YtMusicApi.MusicTrack();
+                    track.videoId = v.videoId;
+                    track.title = v.getTitle();
+                    track.artist = v.getAuthor() != null
+                            ? v.getAuthor()
+                            : (v.getSecondTitle() != null ? v.getSecondTitle().toString() : null);
+                    track.duration = v.badge;
+                    track.thumbnailUrl = v.getCardImageUrl();
+                    MusicContextMenu.show(getActivity(), track, v.getCardImageUrl(), track.artist, null, null);
+                } else {
+                    mSearchPresenter.onVideoItemLongClicked(v);
+                }
             } else if (item instanceof Tag) {
                 mSearchPresenter.onTagLongClicked((Tag) item);
                 //startSearch(((Tag) item).tag, false);

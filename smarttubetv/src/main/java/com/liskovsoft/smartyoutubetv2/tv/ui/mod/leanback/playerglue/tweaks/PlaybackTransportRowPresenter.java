@@ -386,6 +386,11 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                             return;
                         }
                         mThumbsBar.setThumbBitmap(childIndex, bitmap);
+                        if (mIsModern && mInSeek) {
+                            styleModernSeekThumbs(view.getContext().getResources().getDisplayMetrics().density);
+                            updateModernSeekPillAnchor(view.getContext().getResources().getDisplayMetrics().density);
+                            mThumbsBarWrapper.post(ViewHolder.this::updateModernSeekPosition);
+                        }
                     }
         };
 
@@ -603,6 +608,23 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
             if (controlsCard != null && controlsCard.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ((ViewGroup.MarginLayoutParams) controlsCard.getLayoutParams()).bottomMargin = (int) (10 * density);
             }
+            // Position seek preview snugly right above the seekbar (Apple TV / Cinema spacing)
+            if (mThumbsBarWrapper != null) {
+                mThumbsBarWrapper.setClipChildren(false);
+                mThumbsBarWrapper.setClipToPadding(false);
+                if (mThumbsBarWrapper.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                    ((ViewGroup.MarginLayoutParams) mThumbsBarWrapper.getLayoutParams()).bottomMargin = (int) (4 * density);
+                }
+                if (mThumbsBarWrapper.getParent() instanceof ViewGroup) {
+                    ViewGroup thumbsParent = (ViewGroup) mThumbsBarWrapper.getParent();
+                    thumbsParent.setClipChildren(false);
+                    thumbsParent.setClipToPadding(false);
+                }
+            }
+            if (mThumbsBar != null) {
+                mThumbsBar.setClipChildren(false);
+                mThumbsBar.setClipToPadding(false);
+            }
             // Tall enough for 7dp active bar + glowing white playhead dot without clipping
             if (mProgressBar.getLayoutParams() != null) {
                 mProgressBar.getLayoutParams().height = (int) (20 * density);
@@ -749,11 +771,131 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         }
 
         TextView mSeekTimePill;
+        View mSeekPointer;
         TextView mSpeedPill;
         boolean mThumbsTitleStyled;
 
         /**
-         * Cinema seek preview: floating rounded preview above the bar with chapter title & crisp white time pill
+         * Sleek Apple TV-style smooth Bézier caret pointer anchored seamlessly beneath the seek time pill.
+         */
+        private final class SeekPointerView extends View {
+            private final android.graphics.Paint mPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Path mPath = new android.graphics.Path();
+            private int mLastW = -1;
+            private int mLastH = -1;
+
+            SeekPointerView(Context context) {
+                super(context);
+                mPaint.setColor(Color.WHITE);
+                mPaint.setStyle(android.graphics.Paint.Style.FILL);
+            }
+
+            @Override
+            protected void onDraw(android.graphics.Canvas canvas) {
+                int w = getWidth();
+                int h = getHeight();
+                if (w <= 0 || h <= 0) {
+                    return;
+                }
+                if (w != mLastW || h != mLastH) {
+                    mLastW = w;
+                    mLastH = h;
+                    mPath.reset();
+                    mPath.moveTo(0f, 0f);
+                    mPath.cubicTo(w * 0.25f, 0f, w * 0.42f, h, w * 0.50f, h);
+                    mPath.cubicTo(w * 0.58f, h, w * 0.75f, 0f, w, 0f);
+                    mPath.close();
+                }
+                canvas.drawPath(mPath, mPaint);
+            }
+        }
+
+        private boolean hasVisibleModernThumb() {
+            if (mThumbsBar == null) {
+                return false;
+            }
+            for (int i = 0; i < mThumbsBar.getChildCount(); i++) {
+                View child = mThumbsBar.getChildAt(i);
+                if (child instanceof android.widget.ImageView
+                        && child.getVisibility() == View.VISIBLE
+                        && ((android.widget.ImageView) child).getDrawable() != null) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void updateModernSeekPillAnchor(float density) {
+            if (mSeekTimePill == null) {
+                return;
+            }
+            ViewGroup.LayoutParams rawLp = mSeekTimePill.getLayoutParams();
+            if (rawLp instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
+                int desiredTop = hasVisibleModernThumb() ? (int) (-11 * density) : 0;
+                if (lp.topMargin != desiredTop) {
+                    lp.topMargin = desiredTop;
+                    mSeekTimePill.setLayoutParams(lp);
+                }
+            }
+        }
+
+        private void styleModernSeekThumbs(float density) {
+            if (mThumbsBar == null) {
+                return;
+            }
+            // Rounded preview with a clean subtle white frame
+            for (int i = 0; i < mThumbsBar.getChildCount(); i++) {
+                View thumb = mThumbsBar.getChildAt(i);
+                if (thumb.getTag(com.liskovsoft.smartyoutubetv2.tv.R.id.gtv_seek_thumb_styled) == null && Build.VERSION.SDK_INT >= 23) {
+                    thumb.setTag(com.liskovsoft.smartyoutubetv2.tv.R.id.gtv_seek_thumb_styled, true);
+                    float radius = 10 * density;
+                    thumb.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                        @Override
+                        public void getOutline(View v, android.graphics.Outline outline) {
+                            outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+                        }
+                    });
+                    thumb.setClipToOutline(true);
+                    android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+                    ring.setCornerRadius(radius);
+                    ring.setStroke(Math.max(2, Math.round(1.5f * density)), 0xE6FFFFFF);
+                    thumb.setForeground(ring);
+                }
+            }
+        }
+
+        private void updateModernSeekPosition() {
+            if (mProgressBar == null || mThumbsBarWrapper == null) {
+                return;
+            }
+            float density = view.getContext().getResources().getDisplayMetrics().density;
+            int[] barLocation = new int[2];
+            int[] wrapperLocation = new int[2];
+            mProgressBar.getLocationOnScreen(barLocation);
+            mThumbsBarWrapper.getLocationOnScreen(wrapperLocation);
+            float wrapperLeft = wrapperLocation[0] - mThumbsBarWrapper.getTranslationX();
+            float rawTarget = barLocation[0] + mProgressBar.getProgressX();
+            float thumbW = (hasVisibleModernThumb() && mThumbsBar.getChildCount() > 0)
+                    ? mThumbsBar.getChildAt(0).getWidth() : 0f;
+            float pillW = mSeekTimePill != null ? mSeekTimePill.getWidth() : 0f;
+            float half = Math.max(thumbW, pillW) / 2f;
+            float min = barLocation[0] + half;
+            float max = barLocation[0] + mProgressBar.getWidth() - half;
+            float clampedTarget = min <= max ? Math.max(min, Math.min(max, rawTarget)) : rawTarget;
+            mThumbsBarWrapper.setTranslationX(clampedTarget - (wrapperLeft + mThumbsBarWrapper.getWidth() / 2f));
+
+            if (mSeekPointer != null && mSeekTimePill != null) {
+                float pointerDelta = rawTarget - clampedTarget;
+                float maxPointerOffset = Math.max(0f, (pillW / 2f) - (16f * density));
+                float clampedOffset = Math.max(-maxPointerOffset, Math.min(maxPointerOffset, pointerDelta));
+                mSeekPointer.setTranslationX(clampedOffset);
+            }
+        }
+
+        /**
+         * Cinema seek preview: floating rounded preview snugly above the seekbar with chapter title,
+         * crisp white time pill, and an Apple TV-style smooth pointer tracking the seekbar playhead.
          */
         private void updateModernSeekPreview() {
             Context context = view.getContext();
@@ -789,11 +931,24 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                 pill.setCornerRadius(12 * density);
                 pill.setColor(Color.WHITE);
                 mSeekTimePill.setBackground(pill);
-                mSeekTimePill.setPadding((int) (10 * density), (int) (2.5f * density), (int) (10 * density), (int) (2.5f * density));
+                mSeekTimePill.setPadding((int) (11 * density), (int) (3f * density), (int) (11 * density), (int) (3f * density));
+                if (Build.VERSION.SDK_INT >= 21) {
+                    mSeekTimePill.setElevation(8 * density);
+                }
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 params.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-                params.topMargin = (int) (-11 * density); // anchored on the bottom edge of the preview
+                params.topMargin = hasVisibleModernThumb() ? (int) (-11 * density) : 0;
                 mThumbsBarWrapper.addView(mSeekTimePill, params);
+
+                mSeekPointer = new SeekPointerView(context);
+                if (Build.VERSION.SDK_INT >= 21) {
+                    mSeekPointer.setElevation(8 * density);
+                }
+                LinearLayout.LayoutParams pointerParams = new LinearLayout.LayoutParams(
+                        Math.round(16 * density), Math.round(6 * density));
+                pointerParams.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+                pointerParams.topMargin = -Math.max(1, Math.round(1.5f * density)); // merge seamlessly into pill base
+                mThumbsBarWrapper.addView(mSeekPointer, pointerParams);
             }
 
             CharSequence curText = mCurrentTime.getText();
@@ -814,38 +969,12 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                 mSeekTimePill.setText(curText);
             }
 
-            // Rounded preview with a clean subtle white frame
-            for (int i = 0; i < mThumbsBar.getChildCount(); i++) {
-                View thumb = mThumbsBar.getChildAt(i);
-                if (thumb.getTag(com.liskovsoft.smartyoutubetv2.tv.R.id.gtv_seek_thumb_styled) == null && Build.VERSION.SDK_INT >= 23) {
-                    thumb.setTag(com.liskovsoft.smartyoutubetv2.tv.R.id.gtv_seek_thumb_styled, true);
-                    float radius = 10 * density;
-                    thumb.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                        @Override
-                        public void getOutline(View v, android.graphics.Outline outline) {
-                            outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
-                        }
-                    });
-                    thumb.setClipToOutline(true);
-                    android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
-                    ring.setCornerRadius(radius);
-                    ring.setStroke(Math.max(2, Math.round(1.5f * density)), 0xE6FFFFFF);
-                    thumb.setForeground(ring);
-                }
+            styleModernSeekThumbs(density);
+            updateModernSeekPillAnchor(density);
+            updateModernSeekPosition();
+            if (mSeekTimePill != null && mSeekTimePill.getWidth() == 0) {
+                mThumbsBarWrapper.post(this::updateModernSeekPosition);
             }
-
-            // Centered on the position, kept on the screen
-            int[] barLocation = new int[2];
-            int[] wrapperLocation = new int[2];
-            mProgressBar.getLocationOnScreen(barLocation);
-            mThumbsBarWrapper.getLocationOnScreen(wrapperLocation);
-            float wrapperLeft = wrapperLocation[0] - mThumbsBarWrapper.getTranslationX();
-            float target = barLocation[0] + mProgressBar.getProgressX();
-            float half = mThumbsBar.getChildCount() > 0 ? mThumbsBar.getChildAt(0).getWidth() / 2f : 0;
-            float min = barLocation[0] + half;
-            float max = barLocation[0] + mProgressBar.getWidth() - half;
-            target = Math.max(min, Math.min(max, target));
-            mThumbsBarWrapper.setTranslationX(target - (wrapperLeft + mThumbsBarWrapper.getWidth() / 2f));
         }
 
         private void moveTo(View child, ViewGroup newParent, ViewGroup.LayoutParams params) {
@@ -998,12 +1127,13 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                 mSecondaryControlsVh.view.setVisibility(View.GONE);
                 updateModernDescriptionVisibility(full);
                 if (mModernBarHeader != null) {
-                    mModernBarHeader.setVisibility(full ? View.VISIBLE : View.INVISIBLE);
+                    mModernBarHeader.setVisibility(full ? View.VISIBLE : View.GONE);
                 }
                 mAdditionalInfo.setVisibility(View.GONE);
                 mThumbsBarWrapper.setVisibility(full ? View.INVISIBLE : View.VISIBLE);
                 if (full) {
                     mThumbsBar.clearThumbBitmaps();
+                    updateModernSeekPillAnchor(view.getContext().getResources().getDisplayMetrics().density);
                 }
                 return;
             }
