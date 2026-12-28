@@ -21,6 +21,7 @@ import com.liskovsoft.youtubeapi.videoinfo.models.VideoInfoHls;
 import com.liskovsoft.youtubeapi.videoinfo.models.VideoInfoReel;
 
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 import retrofit2.Call;
 
@@ -49,6 +50,8 @@ public class VideoInfoService extends VideoInfoServiceBase {
             AppClient.GEO, // Fix video clip blocked in current location
             AppClient.MWEB, // single audio language
     };
+    private static final long BOT_CHECK_COOLDOWN_MS = 20L * 60_000L; // 20 min cooldown after repeated bot checks
+    private final ConcurrentHashMap<AppClient, Long> mBotCheckCooldownUntilMs = new ConcurrentHashMap<>();
     @Nullable
     private volatile AppClient mActualInfoType = null;
     @Nullable
@@ -123,10 +126,17 @@ public class VideoInfoService extends VideoInfoServiceBase {
         boolean visitorRotated = false;
 
         do {
+            if (!nextType.isAuthSupported() && isInBotCheckCooldown(nextType)) {
+                nextType = Helpers.getNextValue(VIDEO_INFO_TYPE_LIST, nextType);
+                continue;
+            }
+
             VideoInfo result = getVideoInfoWithRentFix(nextType, videoId, clickTrackingParams);
 
             // Morphe StreamingDataRequest pattern: rotate native VisitorData once if a signed-out client hits a bot check
+            boolean hitBotCheck = false;
             if (!visitorRotated && result != null && !nextType.isAuthSupported() && result.isBotCheck()) {
+                hitBotCheck = true;
                 visitorRotated = true;
                 android.util.Log.w("STPerf", "[core] bot check on " + nextType + ", rotating VisitorData and retrying");
                 if (!nextType.isJsRequired()) {
@@ -138,13 +148,31 @@ public class VideoInfoService extends VideoInfoServiceBase {
             }
 
             if (result != null && infoTester.test(result)) {
+                mBotCheckCooldownUntilMs.remove(nextType);
                 return result;
+            }
+
+            if (hitBotCheck && !nextType.isAuthSupported()) {
+                mBotCheckCooldownUntilMs.put(nextType, SystemClock.elapsedRealtime() + BOT_CHECK_COOLDOWN_MS);
+                android.util.Log.i("STPerf", "[core] " + nextType + " cooling down for 20m after repeated bot check");
             }
 
             nextType = Helpers.getNextValue(VIDEO_INFO_TYPE_LIST, nextType);
         } while (nextType != beginType);
 
         return null;
+    }
+
+    private boolean isInBotCheckCooldown(AppClient client) {
+        Long untilMs = mBotCheckCooldownUntilMs.get(client);
+        if (untilMs == null) {
+            return false;
+        }
+        if (SystemClock.elapsedRealtime() >= untilMs) {
+            mBotCheckCooldownUntilMs.remove(client);
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -170,6 +198,7 @@ public class VideoInfoService extends VideoInfoServiceBase {
     }
 
     public void resetInfoType() {
+        mBotCheckCooldownUntilMs.clear();
         resetInfoTypeToDefault();
         PoTokenGate.resetCache();
     }

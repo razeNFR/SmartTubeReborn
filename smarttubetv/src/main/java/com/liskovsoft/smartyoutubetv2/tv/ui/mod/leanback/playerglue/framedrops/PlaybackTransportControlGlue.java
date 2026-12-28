@@ -180,6 +180,7 @@ public class PlaybackTransportControlGlue<T extends PlayerAdapter>
 
     @Override
     protected void onDetachedFromHost() {
+        mPlaybackSeekUiClient.cancelSpeculativeSeek();
         super.onDetachedFromHost();
 
         if (getHost() instanceof PlaybackSeekUi) {
@@ -328,11 +329,34 @@ public class PlaybackTransportControlGlue<T extends PlayerAdapter>
     final SeekUiClient mPlaybackSeekUiClient = new SeekUiClient();
 
     class SeekUiClient extends PlaybackSeekUi.Client {
+        // Above Android's ~400-500ms initial key-repeat delay so hold-to-scrub never misfires on +10s
+        private static final long SPECULATIVE_SEEK_DELAY_MS = 550L;
         boolean mPausedBeforeSeek;
         long mPositionBeforeSeek;
         long mLastUserPosition;
+        long mSpeculativeSeekPosition = -1;
         boolean mIsSeek;
         PlayerData mPlayerData = PlayerData.instance(getContext());
+        final Handler mSpeculativeSeekHandler = new Handler(android.os.Looper.getMainLooper());
+        final Runnable mSpeculativeSeekRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!mIsSeek || mLastUserPosition < 0 || mLastUserPosition == mSpeculativeSeekPosition) {
+                    return;
+                }
+                if (mPlayerData.isSeekConfirmPlayEnabled() || getDuration() <= 0) {
+                    return;
+                }
+                // Pre-fetch & pre-decode target keyframe while paused on thumbnail so OK resumes near-0ms
+                mSpeculativeSeekPosition = mLastUserPosition;
+                android.util.Log.i("STPerf", "[seek] speculative pre-seek to " + mSpeculativeSeekPosition + " ms");
+                mPlayerAdapter.seekTo(mSpeculativeSeekPosition);
+            }
+        };
+
+        void cancelSpeculativeSeek() {
+            mSpeculativeSeekHandler.removeCallbacks(mSpeculativeSeekRunnable);
+        }
 
         @Override
         public PlaybackSeekDataProvider getPlaybackSeekDataProvider() {
@@ -346,14 +370,17 @@ public class PlaybackTransportControlGlue<T extends PlayerAdapter>
 
         @Override
         public void onSeekStarted() {
+            cancelSpeculativeSeek();
             mIsSeek = true;
             mPausedBeforeSeek = !isPlaying();
             mPlayerAdapter.setProgressUpdatingEnabled(true);
-            // if we seek thumbnails, we don't need save original position because current
-            // position is not changed during seeking.
-            // otherwise we will call seekTo() and may need to restore the original position.
-            mPositionBeforeSeek = mSeekProvider == null ? mPlayerAdapter.getCurrentPosition() : -1;
+            // Save original position whenever we might seek live or speculatively during thumbnail scrubbing
+            mPositionBeforeSeek = (mSeekProvider == null || !mPlayerData.isSeekConfirmPlayEnabled())
+                    ? mPlayerAdapter.getCurrentPosition() : -1;
             mLastUserPosition = -1;
+            mSpeculativeSeekPosition = -1;
+            android.util.Log.i("STPerf", "[seek] UI started (provider=" + (mSeekProvider != null)
+                    + ", confirmPlay=" + mPlayerData.isSeekConfirmPlayEnabled() + ")");
             if (!mPlayerData.isSeekConfirmPlayEnabled()) {
                 pause();
             }
@@ -365,6 +392,10 @@ public class PlaybackTransportControlGlue<T extends PlayerAdapter>
                 mPlayerAdapter.seekTo(pos);
             } else {
                 mLastUserPosition = pos;
+                if (!mPlayerData.isSeekConfirmPlayEnabled()) {
+                    cancelSpeculativeSeek();
+                    mSpeculativeSeekHandler.postDelayed(mSpeculativeSeekRunnable, SPECULATIVE_SEEK_DELAY_MS);
+                }
             }
             if (mControlsRow != null) {
                 mControlsRow.setCurrentPosition(pos);
@@ -373,15 +404,22 @@ public class PlaybackTransportControlGlue<T extends PlayerAdapter>
 
         @Override
         public void onSeekFinished(boolean cancelled) {
+            cancelSpeculativeSeek();
             if (!cancelled) {
                 if (mLastUserPosition >= 0) {
-                    seekTo(mLastUserPosition);
+                    boolean preSeekHit = (mLastUserPosition == mSpeculativeSeekPosition);
+                    android.util.Log.i("STPerf", "[seek] UI confirmed pos=" + mLastUserPosition
+                            + " ms (preSeekHit=" + preSeekHit + ")");
+                    if (!preSeekHit) {
+                        seekTo(mLastUserPosition);
+                    }
                 }
             } else {
-                if (mPositionBeforeSeek >= 0) {
+                if ((mSeekProvider == null || mSpeculativeSeekPosition >= 0) && mPositionBeforeSeek >= 0) {
                     seekTo(mPositionBeforeSeek);
                 }
             }
+            mSpeculativeSeekPosition = -1;
             mIsSeek = false;
             if (!mPausedBeforeSeek) {
                 play();

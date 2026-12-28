@@ -86,8 +86,16 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
     public class ViewHolder extends PlaybackRowPresenter.ViewHolder implements PlaybackSeekUi {
         private static final long SPEED_INCREASE_PERIOD_MS = 1000;
         private static final double SPEED_INCREASE_FACTOR = 1.5;
+        private static final long TAP_SEEK_DEBOUNCE_MS = 180L;
         private static final int CONTROLS_MODE_FULL = 0;
         private static final int CONTROLS_MODE_COMPACT = 1;
+        private final android.os.Handler mTapSeekHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        private boolean mIsLongPressSeek;
+        private final Runnable mPendingStopSeekRunnable = () -> stopSeek(false);
+
+        void cancelPendingStopSeek() {
+            mTapSeekHandler.removeCallbacks(mPendingStopSeekRunnable);
+        }
         final Presenter.ViewHolder mDescriptionViewHolder;
         final ImageView mImageView;
         final ViewGroup mDescriptionDock;
@@ -496,6 +504,10 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                         case KeyEvent.KEYCODE_MINUS:
                         case KeyEvent.KEYCODE_MEDIA_REWIND:
                             if (keyEvent.getAction() == KeyEvent.ACTION_DOWN) {
+                                cancelPendingStopSeek();
+                                if (keyEvent.getRepeatCount() > 0) {
+                                    mIsLongPressSeek = true;
+                                }
                                 setControlsMode(CONTROLS_MODE_COMPACT);
                                 onBackward();
                             } else {
@@ -505,13 +517,22 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                                     return true;
                                 }
 
-                                stopSeek(false);
+                                if (mIsLongPressSeek) {
+                                    stopSeek(false);
+                                } else {
+                                    cancelPendingStopSeek();
+                                    mTapSeekHandler.postDelayed(mPendingStopSeekRunnable, TAP_SEEK_DEBOUNCE_MS);
+                                }
                             }
                             return true;
                         case KeyEvent.KEYCODE_DPAD_RIGHT:
                         case KeyEvent.KEYCODE_PLUS:
                         case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                             if (keyEvent.getAction() == KeyEvent.ACTION_DOWN) {
+                                cancelPendingStopSeek();
+                                if (keyEvent.getRepeatCount() > 0) {
+                                    mIsLongPressSeek = true;
+                                }
                                 setControlsMode(CONTROLS_MODE_COMPACT);
                                 onForward();
                             } else {
@@ -521,7 +542,12 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                                     return true;
                                 }
 
-                                stopSeek(false);
+                                if (mIsLongPressSeek) {
+                                    stopSeek(false);
+                                } else {
+                                    cancelPendingStopSeek();
+                                    mTapSeekHandler.postDelayed(mPendingStopSeekRunnable, TAP_SEEK_DEBOUNCE_MS);
+                                }
                             }
                             return true;
                         //case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: // MOD: act as OK? (handled somewhere else, inside player glue)
@@ -531,6 +557,7 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                                 return false; // use pause toggle handler
                             }
                             if (keyEvent.getAction() == KeyEvent.ACTION_DOWN) {
+                                cancelPendingStopSeek();
                                 stopSeek(false);
                             }
                             // Fix: is video is paused previously then you should click OK twice to play
@@ -543,6 +570,7 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                             if (keyEvent.getAction() == KeyEvent.ACTION_UP) {
                                 // SeekBar does not support cancel in accessibility mode, so always
                                 // "confirm" if accessibility is on.
+                                cancelPendingStopSeek();
                                 stopSeek(Build.VERSION.SDK_INT >= 21
                                         ? !mProgressBar.isAccessibilityFocused() : true);
                             }
@@ -1101,6 +1129,8 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         }
 
         void stopSeek(boolean cancelled) {
+            cancelPendingStopSeek();
+            mIsLongPressSeek = false;
             if (!mInSeek) {
                 return;
             }

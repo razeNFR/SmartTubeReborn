@@ -74,6 +74,10 @@ public class SabrProcessor {
     private final Set<Integer> sabrContextsToSend;
     private final Map<Integer, MediaHeader> initializedFormats;
     private final FormatSelector emptySelector;
+    // Uniform video segment grid tracking (e.g. 6000ms VOD segments) for zero-skip SABR seeking
+    private long gridCandidateDurationMs;
+    private int gridMatchCount;
+    private boolean gridBroken;
 
     public SabrProcessor(
             @NonNull String videoPlaybackUstreamerConfig,
@@ -244,6 +248,33 @@ public class SabrProcessor {
 
         partialSegments.put(Utils.toLong(mediaHeader.getHeaderId()), segment);
 
+        // Track whether this stream uses a uniform segment grid (e.g. 5000ms / 6000ms VOD segments)
+        if (!gridBroken && !isInitSegment && !segment.discard && !isLive()
+                && durationMs >= 2_000L && durationMs <= 12_000L) {
+            boolean isFinalSegment = initializedFormat.totalSegments > 0
+                    && sequenceNumber >= initializedFormat.totalSegments;
+            if (!isFinalSegment) {
+                if (gridCandidateDurationMs == 0) {
+                    long rem = startMs % durationMs;
+                    if (rem <= 30L || (durationMs - rem) <= 30L) {
+                        gridCandidateDurationMs = durationMs;
+                        gridMatchCount = 1;
+                    } else {
+                        gridBroken = true;
+                    }
+                } else if (Math.abs(durationMs - gridCandidateDurationMs) <= 30L) {
+                    long rem = startMs % gridCandidateDurationMs;
+                    if (rem <= 30L || (gridCandidateDurationMs - rem) <= 30L) {
+                        gridMatchCount++;
+                    } else {
+                        gridBroken = true;
+                    }
+                } else {
+                    gridBroken = true;
+                }
+            }
+        }
+
         ProcessMediaHeaderResult result = new ProcessMediaHeaderResult();
 
         if (!segment.discard) {
@@ -263,9 +294,6 @@ public class SabrProcessor {
             );
         }
 
-        Log.d(TAG, "Initialized Media Header %s for sequence %s. Segment: %s",
-                Utils.toLong(mediaHeader.getHeaderId()), sequenceNumber, segment);
-
         return result;
     }
 
@@ -282,7 +310,6 @@ public class SabrProcessor {
         ProcessMediaResult result = new ProcessMediaResult();
 
         if (!segment.discard) {
-            Log.d(TAG, "processMedia: part created. contentLength: %s", contentLength);
             result.sabrPart = new MediaSegmentDataSabrPart(
                     segment.initializedFormat.formatSelector,
                     segment.formatId,
@@ -295,7 +322,6 @@ public class SabrProcessor {
                     segmentStartBytes
             );
         } else {
-            Log.d(TAG, "processMedia: part discarded. contentLength: %s, itag: %s", contentLength, segment.formatId.getItag());
             data.skipFully(contentLength);
         }
 
@@ -312,9 +338,6 @@ public class SabrProcessor {
         if (!segment.mediaHeader.getIsInitSeg()) {
             initializedFormats.put(segment.mediaHeader.getItag(), segment.mediaHeader);
         }
-
-        Log.d(TAG, "MediaEnd for %s (sequence %s, data length = %s)",
-                segment.formatId, segment.sequenceNumber, segment.receivedDataLength);
 
         // MOD: remove. receivedDataLength != segment.contentLength
         //if (segment.contentLength != -1 && segment.receivedDataLength != segment.contentLength) {
@@ -672,6 +695,10 @@ public class SabrProcessor {
         }
 
         return mediaHeader.getDurationMs();
+    }
+
+    public long getUniformSegmentDurationMs() {
+        return (!gridBroken && !isLive() && gridMatchCount >= 2) ? gridCandidateDurationMs : 0L;
     }
 
     public int getBackoffTimeMs() {

@@ -46,6 +46,7 @@ import com.google.android.exoplayer2.ControlDispatcher;
 import com.google.android.exoplayer2.DefaultControlDispatcher;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
 import com.google.android.exoplayer2.Player;
+import com.google.android.exoplayer2.SeekParameters;
 import com.google.android.exoplayer2.SimpleExoPlayer;
 import com.google.android.exoplayer2.ext.leanback.LeanbackPlayerAdapter;
 import com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector;
@@ -535,7 +536,17 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private void createPlayerGlue() {
-        PlayerAdapter playerAdapter = new LeanbackPlayerAdapter(getContext(), mPlayer, UPDATE_DELAY_MS); // NOTE: possible context memory leak
+        LeanbackPlayerAdapter playerAdapter = new LeanbackPlayerAdapter(getContext(), mPlayer, UPDATE_DELAY_MS); // NOTE: possible context memory leak
+        playerAdapter.setControlDispatcher(new DefaultControlDispatcher() {
+            @Override
+            public boolean dispatchSeekTo(Player player, int windowIndex, long positionMs) {
+                if (mPlayer != null) {
+                    // Instant keyframe-snapped user seek (avoids decoding & dropping up to 240 pre-roll 4K60 frames)
+                    mPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC);
+                }
+                return super.dispatchSeekTo(player, windowIndex, positionMs);
+            }
+        });
 
         OnActionClickedListener playerActionListener = new PlayerActionListener();
         mPlayerGlue = new VideoPlayerGlue(getContext(), playerAdapter, playerActionListener); // NOTE: possible context memory leak

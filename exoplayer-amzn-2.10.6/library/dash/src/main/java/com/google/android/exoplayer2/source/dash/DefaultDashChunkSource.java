@@ -364,8 +364,11 @@ public class DefaultDashChunkSource implements DashChunkSource {
       return;
     }
 
+    // On initial startup or right after an unbuffered seek (queue is empty), fetch only 1 DASH segment
+    // (~5s) so the first keyframe arrives as fast as possible; resume multi-segment merging once flowing.
+    int effectiveMaxSegments = queue.isEmpty() ? 1 : maxSegmentsPerLoad;
     int maxSegmentCount =
-        (int) Math.min(maxSegmentsPerLoad, lastAvailableSegmentNum - segmentNum + 1);
+        (int) Math.min(effectiveMaxSegments, lastAvailableSegmentNum - segmentNum + 1);
     if (periodDurationUs != C.TIME_UNSET) {
       while (maxSegmentCount > 1
           && representationHolder.getSegmentStartTimeUs(segmentNum + maxSegmentCount - 1)
@@ -377,6 +380,19 @@ public class DefaultDashChunkSource implements DashChunkSource {
     }
 
     long seekTimeUs = queue.isEmpty() ? loadPositionUs : C.TIME_UNSET;
+    if (queue.isEmpty() && trackType == C.TRACK_TYPE_VIDEO) {
+      android.util.Log.i(
+          "STPerf",
+          "[dash] first video chunk seg="
+              + segmentNum
+              + " count="
+              + maxSegmentCount
+              + "/"
+              + maxSegmentsPerLoad
+              + " loadPos="
+              + (loadPositionUs / 1000)
+              + " ms");
+    }
     out.chunk =
         newMediaChunk(
             representationHolder,

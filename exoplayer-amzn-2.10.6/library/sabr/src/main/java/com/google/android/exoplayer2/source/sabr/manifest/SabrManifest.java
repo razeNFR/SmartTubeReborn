@@ -281,6 +281,15 @@ public class SabrManifest implements FilterableManifest<SabrManifest> {
         FormatId formatId = getFormatSelector(trackType).getSelectedFormatId();
         long startTimeMs = isInit ? 0 : seekTimeUs != C.TIME_UNSET
                 ? seekTimeUs / 1_000 : Math.max(0, activeStream.getSegmentStartTimeMs(formatId != null ? formatId.getItag() : -1));
+        // When seeking to an exact uniform video grid boundary (e.g. 1320000 ms), nudge the
+        // server-side playerTimeMs +50 ms into the segment so NTSC/rounded PTS never pulls the previous segment
+        // while keeping ExoPlayer's seek position at exact 0 ms offset (zero skipped frames).
+        if (!isInit && seekTimeUs != C.TIME_UNSET && startTimeMs > 0
+                && trackType == C.TRACK_TYPE_VIDEO
+                && activeStream.getUniformSegmentDurationMs() > 0) {
+            long maxSafeMs = durationMs > 100 ? durationMs - 100 : Long.MAX_VALUE;
+            startTimeMs = Math.min(maxSafeMs, startTimeMs + 50L);
+        }
 
         ClientAbrState.Builder clientAbrStateBuilder = ClientAbrState.newBuilder()
                 .setSabrForceMaxNetworkInterruptionDurationMs(0)

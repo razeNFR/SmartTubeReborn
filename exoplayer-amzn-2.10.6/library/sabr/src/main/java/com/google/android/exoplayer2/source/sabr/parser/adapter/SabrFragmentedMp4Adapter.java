@@ -81,7 +81,6 @@ public class SabrFragmentedMp4Adapter extends FragmentedMp4Extractor {
             result = super.read(extractorInput, seekPosition);
         } finally {
             if (result != RESULT_CONTINUE) {
-                Log.e(TAG, "Mp4Adapter: disposing, result=%s", result);
                 extractorInput.dispose();
             }
         }

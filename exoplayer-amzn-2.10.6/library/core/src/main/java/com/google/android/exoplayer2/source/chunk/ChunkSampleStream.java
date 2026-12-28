@@ -313,13 +313,22 @@ public class ChunkSampleStream<T extends ChunkSource> implements SampleStream, S
     }
     if (!seekInsideBuffer) {
       long nextLoadPositionUs = getNextLoadPositionUs();
+      long largestQueuedUs = primarySampleQueue.getLargestQueuedTimestampUs();
+      // On video, never fall back to an earlier keyframe in RAM when the target lies past
+      // what is actually queued (i.e. inside an in-flight chunk that hasn't arrived yet) —
+      // decoding & discarding an entire prior 6s 4K segment takes ~2.7s vs ~160ms for a clean reset.
+      boolean targetPastQueuedVideo = primaryTrackType == C.TRACK_TYPE_VIDEO
+          && (seekToMediaChunk != null
+              || (largestQueuedUs != Long.MIN_VALUE && positionUs > largestQueuedUs));
+      boolean allowTimeBeyondBuffer = !targetPastQueuedVideo && positionUs < nextLoadPositionUs;
       seekInsideBuffer =
           primarySampleQueue.advanceTo(
                   positionUs,
                   /* toKeyframe= */ true,
-                  /* allowTimeBeyondBuffer= */ positionUs < nextLoadPositionUs)
+                  /* allowTimeBeyondBuffer= */ allowTimeBeyondBuffer)
               != SampleQueue.ADVANCE_FAILED;
       if (!seekInsideBuffer
+          && !targetPastQueuedVideo
           && primarySampleQueue.hasNextSample()
           && positionUs < nextLoadPositionUs
           && positionUs >= primarySampleQueue.getFirstTimestampUs() - 1_000_000L) {

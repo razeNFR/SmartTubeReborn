@@ -111,9 +111,9 @@ public class ExoPlayerInitializer {
         int minBufferMs = 15_000;
         int maxBufferMs = 45_000;
         int backBufferMs = 15_000;
-        // Snappy initial start & quick recovery after a stall
-        int bufferForPlaybackMs = 800;
-        int bufferForPlaybackAfterRebufferMs = 1_800;
+        // Near-instant startup & seek recovery (250 ms) while keeping an 800 ms threshold for real stalls
+        int bufferForPlaybackMs = 250;
+        int bufferForPlaybackAfterRebufferMs = 800;
 
         switch (mPlayerData.getVideoBufferType()) {
             case PlayerData.BUFFER_HIGHEST:
@@ -137,7 +137,7 @@ public class ExoPlayerInitializer {
                 minBufferMs = 5_000; // LIVE fix
                 maxBufferMs = 15_000;
                 backBufferMs = 5_000;
-                bufferForPlaybackAfterRebufferMs = 1_500;
+                bufferForPlaybackAfterRebufferMs = 600;
                 break;
         }
 

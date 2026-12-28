@@ -9,6 +9,7 @@ import com.google.android.exoplayer2.ExoPlaybackException;
 import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.PlaybackParameters;
 import com.google.android.exoplayer2.Player;
+import com.google.android.exoplayer2.SeekParameters;
 import com.google.android.exoplayer2.SimpleExoPlayer;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
@@ -143,7 +144,12 @@ public class ExoPlayerController implements Player.EventListener {
         mTrackSelectorManager.invalidate();
         mOnSourceChanged = true;
         mInitialPositionSet = false;
-        mEventListener.onSourceChanged(getVideo());
+        Video openedVideo = getVideo();
+        android.util.Log.i("STPerf", "[source] open " + (mediaSource != null ? mediaSource.getClass().getSimpleName() : "null")
+                + " videoId=" + (openedVideo != null ? openedVideo.videoId : "null")
+                + " netEngine=" + PlayerTweaksData.instance(mContext).getPlayerDataSource()
+                + " bufType=" + PlayerData.instance(mContext).getVideoBufferType());
+        mEventListener.onSourceChanged(openedVideo);
         mPlayer.prepare(mediaSource, !mInitialPositionSet, true);
     }
 
@@ -168,6 +174,10 @@ public class ExoPlayerController implements Player.EventListener {
         if (mPlayer != null && positionMs >= 0 && (durationMs <= 0 || positionMs <= durationMs)) {
             mIsAppSeek = true;
             mInitialPositionSet = true;
+            // Keep EXACT seeking for SponsorBlock / chapter / restore calls (user seeks use CLOSEST_SYNC)
+            if (mContext == null || !PlayerTweaksData.instance(mContext).isTextureViewEnabled()) {
+                mPlayer.setSeekParameters(SeekParameters.EXACT);
+            }
             mPlayer.seekTo(positionMs);
         }
     }
@@ -381,19 +391,22 @@ public class ExoPlayerController implements Player.EventListener {
             PerfLog.firstFrame();
         }
 
-        if (BuildConfig.DEBUG) {
-            long nowMs = android.os.SystemClock.elapsedRealtime();
-            if (playbackState == Player.STATE_BUFFERING && mPerfSeekStartMs == 0 && mPerfRebufferStartMs == 0) {
-                mPerfRebufferStartMs = nowMs;
-            } else if (playbackState == Player.STATE_READY) {
-                if (mPerfSeekStartMs > 0) {
-                    android.util.Log.i("STPerf", "[seek] ready after " + (nowMs - mPerfSeekStartMs) + " ms at " + (mPlayer != null ? mPlayer.getCurrentPosition() : -1) + " ms");
-                } else if (mPerfRebufferStartMs > 0) {
-                    android.util.Log.i("STPerf", "[rebuffer] " + (nowMs - mPerfRebufferStartMs) + " ms at " + (mPlayer != null ? mPlayer.getCurrentPosition() : -1) + " ms");
-                }
-                mPerfSeekStartMs = 0;
-                mPerfRebufferStartMs = 0;
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (playbackState == Player.STATE_BUFFERING && mPerfSeekStartMs == 0 && mPerfRebufferStartMs == 0) {
+            mPerfRebufferStartMs = nowMs;
+        } else if (playbackState == Player.STATE_READY) {
+            if (mPerfSeekStartMs > 0) {
+                long curPos = mPlayer != null ? mPlayer.getCurrentPosition() : -1;
+                long bufAhead = mPlayer != null ? (mPlayer.getBufferedPosition() - curPos) : -1;
+                android.util.Log.i("STPerf", "[seek] ready after " + (nowMs - mPerfSeekStartMs)
+                        + " ms at " + curPos + " ms (playWhenReady=" + playWhenReady
+                        + ", bufAhead=" + bufAhead + " ms)");
+            } else if (mPerfRebufferStartMs > 0) {
+                android.util.Log.i("STPerf", "[rebuffer] " + (nowMs - mPerfRebufferStartMs)
+                        + " ms at " + (mPlayer != null ? mPlayer.getCurrentPosition() : -1) + " ms");
             }
+            mPerfSeekStartMs = 0;
+            mPerfRebufferStartMs = 0;
         }
 
         // Fix chapters (seek and play) after playback ends
@@ -422,10 +435,12 @@ public class ExoPlayerController implements Player.EventListener {
         Log.e(TAG, "onPositionDiscontinuity");
 
         if (reason == Player.DISCONTINUITY_REASON_SEEK && mPlayer != null) {
-            if (BuildConfig.DEBUG) {
-                mPerfSeekStartMs = android.os.SystemClock.elapsedRealtime();
-                android.util.Log.i("STPerf", "[seek] to " + mPlayer.getCurrentPosition() + " ms" + (mIsAppSeek ? " (app)" : ""));
-            }
+            mPerfSeekStartMs = android.os.SystemClock.elapsedRealtime();
+            SeekParameters sp = mPlayer.getSeekParameters();
+            String mode = SeekParameters.CLOSEST_SYNC.equals(sp) ? "CLOSEST_SYNC" : "EXACT";
+            android.util.Log.i("STPerf", "[seek] to " + mPlayer.getCurrentPosition() + " ms"
+                    + (mIsAppSeek ? " (app/" : " (user/") + mode
+                    + ", playWhenReady=" + mPlayer.getPlayWhenReady() + ")");
             mIsAppSeek = false;
         }
 
@@ -438,6 +453,12 @@ public class ExoPlayerController implements Player.EventListener {
 
     @Override
     public void onSeekProcessed() {
+        if (mPerfSeekStartMs > 0 && mPlayer != null && mPlayer.getPlaybackState() == Player.STATE_READY) {
+            long elapsed = android.os.SystemClock.elapsedRealtime() - mPerfSeekStartMs;
+            android.util.Log.i("STPerf", "[seek] processed-ready after " + elapsed
+                    + " ms at " + mPlayer.getCurrentPosition() + " ms (playWhenReady=" + mPlayer.getPlayWhenReady() + ")");
+            mPerfSeekStartMs = 0;
+        }
         mEventListener.onSeekEnd();
     }
 

@@ -31,11 +31,14 @@ public class SabrMatroskaAdapter extends MatroskaExtractor {
             extractorInput.init(input);
             result = super.read(extractorInput, seekPosition);
         } catch (Exception e) {
-            Log.e(TAG, "User doing seek? %s: %s", e.getClass().getSimpleName(), e.getMessage());
-            e.printStackTrace();
+            // Normal on rapid user seek cancellations (InterruptedException / InterruptedIOException)
+            if (!(e instanceof InterruptedException)
+                    && !(e.getCause() instanceof InterruptedException)
+                    && (e.getMessage() == null || !e.getMessage().contains("Interrupted"))) {
+                Log.w(TAG, "MatroskaAdapter read error: %s: %s", e.getClass().getSimpleName(), e.getMessage());
+            }
         } finally {
             if (result != RESULT_CONTINUE) {
-                Log.e(TAG, "MatroskaAdapter: disposing, result=%s", result);
                 extractorInput.dispose();
             }
         }

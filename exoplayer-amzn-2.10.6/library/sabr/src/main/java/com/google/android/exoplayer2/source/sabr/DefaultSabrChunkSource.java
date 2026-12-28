@@ -251,7 +251,34 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
                 return Math.max(0, periodDurationUs - END_OF_STREAM_SEEK_TOLERANCE_US);
             }
         }
-        // We don't have a segment index to adjust the seek position with yet.
+
+        // Snap user seeks (CLOSEST_SYNC) onto the exact observed uniform SABR video segment grid
+        // (the +50ms server-side boundary margin is applied only in SabrManifest's playerTimeMs).
+        // Gives 0 skipped 4K frames, exact RAM chunk-start matches, and a full forward chunk immediately.
+        if (trackType == C.TRACK_TYPE_VIDEO
+                && sabrStream != null
+                && SeekParameters.CLOSEST_SYNC.equals(seekParameters)
+                && positionUs > 0) {
+            long gridMs = sabrStream.getUniformSegmentDurationMs();
+            if (gridMs > 0) {
+                long gridUs = gridMs * 1_000L;
+                long firstSyncUs = (positionUs / gridUs) * gridUs;
+                long secondSyncUs = firstSyncUs + gridUs;
+                long periodDurationUs = representationHolders.length > 0
+                        ? representationHolders[0].periodDurationUs : C.TIME_UNSET;
+                long maxSafeUs = periodDurationUs != C.TIME_UNSET
+                        ? Math.max(0, periodDurationUs - END_OF_STREAM_SEEK_TOLERANCE_US)
+                        : Long.MAX_VALUE;
+                if (secondSyncUs >= maxSafeUs) {
+                    secondSyncUs = firstSyncUs;
+                }
+                long snappedUs = com.google.android.exoplayer2.util.Util.resolveSeekPositionUs(
+                        positionUs, seekParameters, firstSyncUs, secondSyncUs);
+                android.util.Log.i("STPerf", "[sabr] grid-snap " + (positionUs / 1_000L)
+                        + " ms -> " + (snappedUs / 1_000L) + " ms (grid=" + gridMs + " ms)");
+                return snappedUs;
+            }
+        }
         return positionUs;
     }
 

@@ -114,6 +114,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
   private boolean released;
   private boolean playWhenReady;
   private boolean rebuffering;
+  private long lastSeekTimeMs;
   @Player.RepeatMode private int repeatMode;
   private boolean shuffleModeEnabled;
   private boolean foregroundMode;
@@ -604,7 +605,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
       }
     } else if (playbackInfo.playbackState == Player.STATE_READY
         && !(enabledRenderers.length == 0 ? isTimelineReady() : renderersReadyOrEnded)) {
-      rebuffering = playWhenReady;
+      // Avoid penalizing an immediate post-seek buffer fill with the slower rebuffer threshold
+      rebuffering = playWhenReady && (clock.uptimeMillis() - lastSeekTimeMs >= 500L);
       setState(Player.STATE_BUFFERING);
       stopRenderers();
     }
@@ -716,6 +718,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
       throws ExoPlaybackException {
     stopRenderers();
     rebuffering = false;
+    lastSeekTimeMs = clock.uptimeMillis();
     setState(Player.STATE_BUFFERING);
 
     // Clear the timeline, but keep the requested period if it is already prepared.

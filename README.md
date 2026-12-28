@@ -2,7 +2,7 @@
 
 **A performance-focused fork of SmartTube, designed to make YouTube faster, smoother, and more modern on Android TV.**
 
-> ✅ **v1.1 is now available!** Download the signed APK from [Releases](https://github.com/razeNFR/SmartTubeReborn/releases/latest) — built-in GitHub auto-updates included.
+> ✅ **v1.2 is now available!** Download the signed APK from [Releases](https://github.com/razeNFR/SmartTubeReborn/releases/latest) — built-in GitHub auto-updates included.
 
 ## 🎯 Project Goals
 

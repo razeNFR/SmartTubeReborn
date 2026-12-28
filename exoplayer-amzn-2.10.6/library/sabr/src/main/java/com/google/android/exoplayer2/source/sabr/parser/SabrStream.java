@@ -205,6 +205,10 @@ public class SabrStream {
         return processor.getSegmentDurationMs(iTag);
     }
 
+    public long getUniformSegmentDurationMs() {
+        return processor.getUniformSegmentDurationMs();
+    }
+
     public int getBackoffTimeMs() {
         return processor.getBackoffTimeMs();
     }
@@ -322,7 +326,6 @@ public class SabrStream {
     private MediaSegmentEndSabrPart processMediaEnd(UMPPart part) {
         try {
             long headerId = decoder.readVarInt(part.data);
-            Log.d(TAG, "Header ID: %s", headerId);
 
             ProcessMediaEndResult result = processor.processMediaEnd(headerId);
 
@@ -345,8 +348,9 @@ public class SabrStream {
             throw new IllegalStateException(e);
         }
 
-        Log.d(TAG, "Process StreamProtectionStatus: %s", sps);
-        android.util.Log.i("STPerf", "[sabr] stream protection status: " + (sps.hasStatus() ? sps.getStatus() : "none"));
+        if (sps.hasStatus() && sps.getStatus() != StreamProtectionStatus.Status.OK) {
+            android.util.Log.w("STPerf", "[sabr] stream protection status: " + sps.getStatus());
+        }
         ProcessStreamProtectionStatusResult result = processor.processStreamProtectionStatus(sps);
 
         return result.sabrPart;
@@ -510,21 +514,19 @@ public class SabrStream {
             part = decoder.decode(extractorInput);
 
             if (part == null) {
-                Log.d(TAG, "The UMP stream is ended.");
                 break;
             }
 
-            // Normal reading: 47, 58. 52, 53, 42, 35, 20, 21, 22, 20...
+            // Normal reading: 47, 58, 52, 53, 42, 35, 20, 21, 22, 20...
             if (contains(KNOWN_PARTS, part.partId)) {
-                Log.d(TAG, "Found known part: id=%s, size=%s, position=%s", part.partId, part.size, part.data.getPosition());
                 break;
             } else {
-                String msg = String.format("Unknown part encountered: id=%s, size=%s, position=%s", part.partId, part.size, part.data.getPosition());
                 if (part.partId > 100) {
-                    throw new IllegalStateException(msg);
+                    throw new IllegalStateException(
+                            String.format("Unknown part encountered: id=%s, size=%s, position=%s",
+                                    part.partId, part.size, part.data.getPosition()));
                 }
 
-                Log.e(TAG, msg);
                 part.skip(); // an essential part to continue reading
             }
 

@@ -115,11 +115,23 @@ internal object FormatInfoWrapper {
                 // Compiles the player inside the JS engine and keeps it there
                 AppService.instance().bulkSigExtract(client, listOf("5cNpZqIJ7ixNqU68Y7S"), null)
             }
+            // Also pre-warm the authenticated TV client + V8 JS solver in the background so if the
+            // unauthenticated fast-path client (e.g. VISIONOS) hits a bot check, the 1st video starts
+            // immediately without paying ~1.8s for cold player.js / V8 compilation.
+            val tvFallback = com.liskovsoft.youtubeapi.common.helpers.AppClient.TV
+            if (client != tvFallback) {
+                if (tvFallback.isWebPotRequired || tvFallback.isTvPotRequired) {
+                    PoTokenGate.getPoToken(tvFallback)
+                }
+                if (tvFallback.isJsRequired) {
+                    AppService.instance().bulkSigExtract(tvFallback, listOf("5cNpZqIJ7ixNqU68Y7S"), null)
+                }
+            }
         } catch (e: Exception) {
             android.util.Log.e("STPerf", "[core] warm up error: ${e.message}")
         }
 
-        android.util.Log.i("STPerf", "[core] warm up ($client, js=${client.isJsRequired}): ${SystemClock.elapsedRealtime() - startMs} ms")
+        android.util.Log.i("STPerf", "[core] warm up ($client + TV, js=true): ${SystemClock.elapsedRealtime() - startMs} ms")
     }
 
     @JvmStatic
